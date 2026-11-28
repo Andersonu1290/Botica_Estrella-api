@@ -15,6 +15,9 @@ public class TratamientoSmartCare {
     @Column(name = "id_usuario", nullable = false)
     private int idUsuario;
 
+    @Column(name = "id_grupo_tratamiento", length = 36)
+    private String idGrupoTratamiento;
+
     // AHORA PERMITE NULL (Integer en vez de int)
     @Column(name = "id_producto")
     private Integer idProducto;
@@ -73,6 +76,9 @@ public class TratamientoSmartCare {
     
     public int getIdUsuario() { return idUsuario; }
     public void setIdUsuario(int idUsuario) { this.idUsuario = idUsuario; }
+
+    public String getIdGrupoTratamiento() { return idGrupoTratamiento; }
+    public void setIdGrupoTratamiento(String idGrupoTratamiento) { this.idGrupoTratamiento = idGrupoTratamiento; }
     
     public Integer getIdProducto() { return idProducto; }
     public void setIdProducto(Integer idProducto) { this.idProducto = idProducto; }
