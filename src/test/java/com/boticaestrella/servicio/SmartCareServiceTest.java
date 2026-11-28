@@ -59,6 +59,7 @@ class SmartCareServiceTest {
 
         assertEquals(4, actualizado.getDiasRestantes());
         assertFalse(actualizado.isAlertaEnviada());
+        verify(smartCareRepository).save(tratamiento);
         verify(eventPublisher).publishEvent(new TratamientoPautaActualizadaEvent(4));
     }
 
@@ -74,6 +75,7 @@ class SmartCareServiceTest {
 
         assertEquals(3, actualizado.getDiasRestantes());
         assertTrue(actualizado.isAlertaEnviada());
+        verify(smartCareRepository).save(tratamiento);
         verify(eventPublisher).publishEvent(new TratamientoPautaActualizadaEvent(4));
     }
 
@@ -91,6 +93,7 @@ class SmartCareServiceTest {
 
         assertEquals(3, actualizado.getDiasRestantes());
         assertFalse(actualizado.isAlertaEnviada());
+        verify(smartCareRepository).save(tratamiento);
         verify(eventPublisher).publishEvent(new TratamientoPautaActualizadaEvent(4));
     }
 
@@ -161,6 +164,7 @@ class SmartCareServiceTest {
         assertEquals(8, tratamiento.getStockActual());
         assertEquals(2, tratamiento.getDiasRestantes());
         assertTrue(tratamiento.isAlertaEnviada());
+        verify(smartCareRepository).save(tratamiento);
     }
 
     private TratamientoSmartCare tratamientoExistente(int stockActual) {
