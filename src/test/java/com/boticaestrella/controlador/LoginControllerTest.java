@@ -33,12 +33,13 @@ public class LoginControllerTest {
     void ingresar_successful_returnsUserWithoutPassword() {
         Usuario u = new Usuario();
         u.setUsername("ana");
+        u.setEmail("ana@example.com");
         u.setPassword("secret");
-        when(servicioUsuario.validarAcceso("ana", "secret")).thenReturn(u);
-        when(jwtUtil.generateToken("ana", null)).thenReturn("token-demo");
+        when(servicioUsuario.validarAcceso("ana@example.com", "secret")).thenReturn(u);
+        when(jwtUtil.generateToken("ana@example.com", null)).thenReturn("token-demo");
 
         // Usamos el DTO en lugar del Map
-        LoginRequestDTO request = new LoginRequestDTO("ana", "secret");
+        LoginRequestDTO request = new LoginRequestDTO("ana@example.com", "secret");
         ResponseEntity<?> resp = loginController.ingresar(request);
         
         assertEquals(200, resp.getStatusCode().value());
@@ -49,13 +50,13 @@ public class LoginControllerTest {
 
         Usuario bodyUsuario = (Usuario) body.get("usuario");
         assertNull(bodyUsuario.getPassword());
-        assertEquals("ana", bodyUsuario.getUsername());
+        assertEquals("ana@example.com", bodyUsuario.getEmail());
     }
 
     @Test
     void ingresar_missingParams_returnsBadRequest() {
         // Simulamos que el password no se envió (viene como null)
-        LoginRequestDTO request = new LoginRequestDTO("x", null);
+        LoginRequestDTO request = new LoginRequestDTO("x@example.com", null);
         ResponseEntity<?> resp = loginController.ingresar(request);
         
         assertEquals(400, resp.getStatusCode().value());
@@ -63,10 +64,10 @@ public class LoginControllerTest {
 
     @Test
     void ingresar_invalidCredentials_returnsUnauthorized() {
-        when(servicioUsuario.validarAcceso("u", "p")).thenReturn(null);
+        when(servicioUsuario.validarAcceso("u@example.com", "p")).thenReturn(null);
         
         // Usamos el DTO
-        LoginRequestDTO request = new LoginRequestDTO("u", "p");
+        LoginRequestDTO request = new LoginRequestDTO("u@example.com", "p");
         ResponseEntity<?> resp = loginController.ingresar(request);
         
         assertEquals(401, resp.getStatusCode().value());

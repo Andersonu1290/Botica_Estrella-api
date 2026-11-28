@@ -19,7 +19,7 @@ public interface KardexRepository extends JpaRepository<MovimientoKardex, Intege
             k.fecha,
             k.motivo,
             p.nombre AS nombreProducto,
-            u.username AS nombreUsuario
+            COALESCE(NULLIF(CONCAT_WS(' ', u.nombre, u.apellido), ''), u.username) AS nombreUsuario
         FROM kardex_movimientos k
         INNER JOIN productos p 
             ON k.id_producto = p.id_producto

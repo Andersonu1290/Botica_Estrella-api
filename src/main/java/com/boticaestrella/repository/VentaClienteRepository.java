@@ -2,7 +2,9 @@ package com.boticaestrella.repository;
 
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,6 +12,10 @@ import com.boticaestrella.modelo.VentaCliente;
 
 @Repository
 public interface VentaClienteRepository extends JpaRepository<VentaCliente, Integer> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM VentaCliente v WHERE v.idVentaCliente = :idVentaCliente")
+    Optional<VentaCliente> findByIdForUpdate(@Param("idVentaCliente") int idVentaCliente);
 
     // Obtener todas las ventas de un cliente
     List<VentaCliente> findByIdUsuario(int idUsuario);

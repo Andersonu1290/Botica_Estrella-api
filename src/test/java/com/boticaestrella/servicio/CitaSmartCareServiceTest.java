@@ -39,8 +39,9 @@ class CitaSmartCareServiceTest {
     @BeforeEach
     void setUp() {
         citaService = new CitaSmartCareService(citaRepository, usuarioRepository);
-        usuario = new Usuario(42, "paciente", "hash", "CLIENTE");
-        when(usuarioRepository.findByUsername("paciente")).thenReturn(Optional.of(usuario));
+        usuario = new Usuario(42, "paciente", "Paciente", "Demo", "12345678",
+                "paciente@example.com", "987654321", "hash", "CLIENTE");
+        when(usuarioRepository.findByEmail("paciente@example.com")).thenReturn(Optional.of(usuario));
     }
 
     @Test
@@ -48,7 +49,7 @@ class CitaSmartCareServiceTest {
         List<CitaSmartCare> citas = List.of(new CitaSmartCare());
         when(citaRepository.findByIdUsuarioOrderByFechaHoraAsc(42)).thenReturn(citas);
 
-        List<CitaSmartCare> resultado = citaService.listarCitas("paciente");
+        List<CitaSmartCare> resultado = citaService.listarCitas("paciente@example.com");
 
         assertEquals(citas, resultado);
         verify(citaRepository).findByIdUsuarioOrderByFechaHoraAsc(42);
@@ -59,7 +60,7 @@ class CitaSmartCareServiceTest {
         CitaSmartCareRequestDTO datos = datosValidos();
         when(citaRepository.save(any(CitaSmartCare.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
 
-        CitaSmartCare resultado = citaService.crearCita("paciente", datos);
+        CitaSmartCare resultado = citaService.crearCita("paciente@example.com", datos);
 
         assertEquals(42, resultado.getIdUsuario());
         assertEquals("Control médico", resultado.getTitulo());
@@ -74,7 +75,7 @@ class CitaSmartCareServiceTest {
         when(citaRepository.findByIdCitaAndIdUsuario(7, 42)).thenReturn(Optional.empty());
 
         assertThrows(NoSuchElementException.class,
-                () -> citaService.actualizarCita("paciente", 7, datosValidos()));
+                () -> citaService.actualizarCita("paciente@example.com", 7, datosValidos()));
 
         verify(citaRepository, never()).save(any(CitaSmartCare.class));
     }
@@ -82,7 +83,7 @@ class CitaSmartCareServiceTest {
     @Test
     void actualizarEstado_rechazaEstadosFueraDelFlujoPersonal() {
         assertThrows(IllegalArgumentException.class,
-                () -> citaService.actualizarEstado("paciente", 7, "APROBADA"));
+                () -> citaService.actualizarEstado("paciente@example.com", 7, "APROBADA"));
 
         verify(citaRepository, never()).findByIdCitaAndIdUsuario(7, 42);
     }
@@ -96,8 +97,10 @@ class CitaSmartCareServiceTest {
                 "Control", null, null, null, null, null
         );
 
-        assertThrows(IllegalArgumentException.class, () -> citaService.crearCita("paciente", sinTitulo));
-        assertThrows(IllegalArgumentException.class, () -> citaService.crearCita("paciente", sinFecha));
+        assertThrows(IllegalArgumentException.class,
+                () -> citaService.crearCita("paciente@example.com", sinTitulo));
+        assertThrows(IllegalArgumentException.class,
+                () -> citaService.crearCita("paciente@example.com", sinFecha));
         verify(citaRepository, never()).save(any(CitaSmartCare.class));
     }
 

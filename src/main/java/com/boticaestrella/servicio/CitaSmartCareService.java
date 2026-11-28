@@ -30,14 +30,14 @@ public class CitaSmartCareService {
     }
 
     @Transactional(readOnly = true)
-    public List<CitaSmartCare> listarCitas(String username) {
-        int idUsuario = obtenerIdUsuario(username);
+    public List<CitaSmartCare> listarCitas(String email) {
+        int idUsuario = obtenerIdUsuario(email);
         return citaRepository.findByIdUsuarioOrderByFechaHoraAsc(idUsuario);
     }
 
     @Transactional
-    public CitaSmartCare crearCita(String username, CitaSmartCareRequestDTO datos) {
-        int idUsuario = obtenerIdUsuario(username);
+    public CitaSmartCare crearCita(String email, CitaSmartCareRequestDTO datos) {
+        int idUsuario = obtenerIdUsuario(email);
         validarDatos(datos);
 
         CitaSmartCare cita = new CitaSmartCare();
@@ -48,8 +48,8 @@ public class CitaSmartCareService {
     }
 
     @Transactional
-    public CitaSmartCare actualizarCita(String username, int idCita, CitaSmartCareRequestDTO datos) {
-        int idUsuario = obtenerIdUsuario(username);
+    public CitaSmartCare actualizarCita(String email, int idCita, CitaSmartCareRequestDTO datos) {
+        int idUsuario = obtenerIdUsuario(email);
         validarDatos(datos);
         CitaSmartCare cita = obtenerCitaPropia(idCita, idUsuario);
         aplicarDatos(cita, datos);
@@ -57,8 +57,8 @@ public class CitaSmartCareService {
     }
 
     @Transactional
-    public CitaSmartCare actualizarEstado(String username, int idCita, String estado) {
-        int idUsuario = obtenerIdUsuario(username);
+    public CitaSmartCare actualizarEstado(String email, int idCita, String estado) {
+        int idUsuario = obtenerIdUsuario(email);
         if (estado == null || !ESTADOS_VALIDOS.contains(estado.trim().toUpperCase(Locale.ROOT))) {
             throw new IllegalArgumentException("El estado debe ser PROGRAMADA, REALIZADA o CANCELADA.");
         }
@@ -68,13 +68,14 @@ public class CitaSmartCareService {
         return citaRepository.save(cita);
     }
 
-    private int obtenerIdUsuario(String username) {
-        if (username == null || username.isBlank()) {
+    private int obtenerIdUsuario(String email) {
+        if (email == null || email.isBlank()) {
             throw new IllegalArgumentException("No se pudo identificar al usuario autenticado.");
         }
-        Usuario usuario = usuarioRepository.findByUsername(username)
+        Usuario usuario = usuarioRepository.findByEmail(email)
+                .or(() -> usuarioRepository.findByUsername(email))
                 .orElseThrow(() -> new NoSuchElementException("No se encontró el usuario autenticado."));
-        return usuario.getIdUsuario();
+        return usuario.getId();
     }
 
     private CitaSmartCare obtenerCitaPropia(int idCita, int idUsuario) {

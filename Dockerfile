@@ -17,4 +17,4 @@ COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
 
 # Ejecutamos forzando el perfil de producción (application-prod.properties)
-ENTRYPOINT ["java", "-jar", "-Dspring.profiles.active=prod", "app.jar"]
+ENTRYPOINT ["java", "-Dspring.profiles.active=prod", "-jar", "app.jar"]

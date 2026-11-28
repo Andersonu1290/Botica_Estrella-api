@@ -1,6 +1,7 @@
 package com.boticaestrella.controlador;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.boticaestrella.dto.RegistroRequestDTO;
 import com.boticaestrella.modelo.Usuario;
 import com.boticaestrella.servicio.ServicioUsuario;
 
@@ -40,32 +42,25 @@ public class UsuarioController {
     /**
      * Endpoint: POST /api/v1/usuarios/registrar
      * Reemplaza por completo el bloque "registrar" del doPost del Servlet.
-     * Consume un JSON con el payload del nuevo empleado y lo inserta si el username está disponible.
+     * Consume los datos del nuevo operario y lo inserta si el correo/DNI están disponibles.
      */
     @PostMapping("/registrar")
-    public ResponseEntity<?> registrarUsuario(@RequestBody Usuario nuevoUsuario) {
-        try {
-            // Validaciones rápidas de campos obligatorios para el entorno REST
-            if (nuevoUsuario.getUsername() == null || nuevoUsuario.getPassword() == null || nuevoUsuario.getRol() == null) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("error", "Faltan datos requeridos: username, password o rol."));
-            }
-
-            // Invocamos tu servicio el cual mapea al repositorio y valida duplicados
-            boolean registrado = servicioUsuario.registrarNuevoPersonal(nuevoUsuario);
-
-            if (registrado) {
-                return ResponseEntity.status(HttpStatus.CREATED)
-                        .body(Map.of("mensaje", "Personal registrado de forma exitosa en el sistema."));
-            } else {
-                return ResponseEntity.status(HttpStatus.CONFLICT)
-                        .body(Map.of("error", "El nombre de usuario '" + nuevoUsuario.getUsername() + "' ya se encuentra en uso."));
-            }
-
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("error", "Ocurrió un error al procesar el registro: " + e.getMessage()));
+    public ResponseEntity<?> registrarUsuario(@RequestBody RegistroRequestDTO registro) {
+        String error = validarRegistro(registro, false);
+        if (error != null || registro.rol() == null || registro.rol().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", error != null ? error : "El rol es obligatorio."
+            ));
         }
+
+        Usuario nuevoUsuario = crearUsuario(registro, registro.rol().trim().toUpperCase(Locale.ROOT));
+        if (!servicioUsuario.registrarNuevoPersonal(nuevoUsuario)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "El correo o DNI ya está registrado."));
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Map.of("mensaje", "Personal registrado de forma exitosa en el sistema."));
     }
 
     /**
@@ -74,29 +69,57 @@ public class UsuarioController {
      * Fuerza el rol 'CLIENTE' internamente para evitar escalada de privilegios.
      */
     @PostMapping("/registro-tienda")
-    public ResponseEntity<?> registrarClienteDesdeTienda(@RequestBody Usuario nuevoUsuario) {
-        try {
-            if (nuevoUsuario.getUsername() == null || nuevoUsuario.getPassword() == null) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("error", "El usuario y la contraseña son obligatorios."));
-            }
-
-            // Forzamos el rol de cliente, ignorando cualquier cosa que envíe el frontend
-            nuevoUsuario.setRol("CLIENTE");
-
-            boolean registrado = servicioUsuario.registrarNuevoPersonal(nuevoUsuario);
-
-            if (registrado) {
-                return ResponseEntity.status(HttpStatus.CREATED)
-                        .body(Map.of("mensaje", "Tu cuenta de cliente ha sido creada exitosamente."));
-            } else {
-                return ResponseEntity.status(HttpStatus.CONFLICT)
-                        .body(Map.of("error", "El nombre de usuario '" + nuevoUsuario.getUsername() + "' ya existe."));
-            }
-
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("error", "Error al procesar el registro: " + e.getMessage()));
+    public ResponseEntity<?> registrarClienteDesdeTienda(@RequestBody RegistroRequestDTO registro) {
+        String error = validarRegistro(registro, true);
+        if (error != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", error));
         }
+
+        Usuario nuevoUsuario = crearUsuario(registro, "CLIENTE");
+        if (!servicioUsuario.registrarNuevoPersonal(nuevoUsuario)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "El correo o DNI ya está registrado."));
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Map.of("mensaje", "Tu cuenta de cliente ha sido creada exitosamente."));
+    }
+
+    private String validarRegistro(RegistroRequestDTO registro, boolean requiereDniYTelefono) {
+        if (registro == null || esVacio(registro.nombre()) || esVacio(registro.apellido())
+                || esVacio(registro.email()) || esVacio(registro.password())) {
+            return "Nombre, apellido, correo y contraseña son obligatorios.";
+        }
+        if (requiereDniYTelefono && (esVacio(registro.dni()) || esVacio(registro.telefono()))) {
+            return "El DNI y el teléfono son obligatorios.";
+        }
+        if (registro.nombre().trim().length() > 50 || registro.apellido().trim().length() > 50
+                || (registro.dni() != null && registro.dni().trim().length() > 15)
+                || (registro.telefono() != null && registro.telefono().trim().length() > 20)
+                || registro.email().trim().length() > 100) {
+            return "Uno o más datos superan la longitud permitida.";
+        }
+        if (!registro.email().trim().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            return "Ingresa un correo electrónico válido.";
+        }
+        return null;
+    }
+
+    private boolean esVacio(String valor) {
+        return valor == null || valor.isBlank();
+    }
+
+    private Usuario crearUsuario(RegistroRequestDTO registro, String rol) {
+        Usuario usuario = new Usuario();
+        usuario.setUsername(registro.email().trim().toLowerCase(Locale.ROOT));
+        usuario.setNombre(registro.nombre().trim());
+        usuario.setApellido(registro.apellido().trim());
+        usuario.setDni(registro.dni() == null || registro.dni().isBlank() ? null : registro.dni().trim());
+        usuario.setTelefono(registro.telefono() == null || registro.telefono().isBlank()
+                ? null : registro.telefono().trim());
+        usuario.setEmail(registro.email().trim().toLowerCase(Locale.ROOT));
+        usuario.setPassword(registro.password());
+        usuario.setRol(rol);
+        return usuario;
     }
 }

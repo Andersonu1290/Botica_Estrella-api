@@ -24,12 +24,12 @@ public class JwtUtil {
         return Keys.hmacShaKeyFor(jwtSecret.getBytes());
     }
 
-    public String generateToken(String username, String rol) {
+    public String generateToken(String subject, String rol) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtExpirationMs);
 
         return Jwts.builder()
-                .setSubject(username)
+                .setSubject(subject)
                 .claim("rol", rol)
                 .setIssuedAt(now)
                 .setExpiration(expiry)

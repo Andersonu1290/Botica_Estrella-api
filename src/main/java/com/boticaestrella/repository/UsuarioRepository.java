@@ -7,13 +7,14 @@ import java.util.Optional;
 
 @Repository
 public interface UsuarioRepository extends JpaRepository<Usuario, Integer> {
-    
-    // Equivale a tu antiguo validarLogin
-    Optional<Usuario> findByUsernameAndPassword(String username, String password);
-    
-    // Por si necesitas buscar si un usuario ya existe al registrar
+
+    boolean existsByEmail(String email);
+
+    boolean existsByDni(String dni);
+
+    Optional<Usuario> findByEmail(String email);
+
     boolean existsByUsername(String username);
 
-    // Búsqueda por username sin exponer el password (para autenticación con BCrypt/JWT)
     Optional<Usuario> findByUsername(String username);
 }

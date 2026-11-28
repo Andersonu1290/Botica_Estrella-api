@@ -1,6 +1,6 @@
 package com.boticaestrella.dto;
 
 public record LoginRequestDTO(
-    String username,
+    String identificador,
     String password
 ) {}

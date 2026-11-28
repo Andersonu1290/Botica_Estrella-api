@@ -51,8 +51,8 @@ class VentaRepositoryTest {
         int completadasAntes = ventaRepository.contarVentasCompletadas();
         long efectivoAntes = ventaRepository.contarVentasPorMetodoPago("EFECTIVO");
 
-        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getIdUsuario(), producto.getIdProducto(), 25.0, "EFECTIVO", "COMPLETADA", "V-001", new Date()));
-        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getIdUsuario(), producto.getIdProducto(), 10.0, "YAPE", "CANCELADA", "V-002", new Date()));
+        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getId(), producto.getIdProducto(), 25.0, "EFECTIVO", "COMPLETADA", "V-001", new Date()));
+        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getId(), producto.getIdProducto(), 10.0, "YAPE", "CANCELADA", "V-002", new Date()));
 
         assertEquals(ingresosAntes + 25.0, ventaRepository.obtenerTotalIngresos());
         assertEquals(completadasAntes + 1, ventaRepository.contarVentasCompletadas());
@@ -71,13 +71,13 @@ class VentaRepositoryTest {
         Categoria categoria = categoriaRepository.save(crearCategoria("Vitaminas"));
         Producto producto = productoRepository.save(crearProducto(categoria.getIdCategoria(), "SKU-V2", "Vitamina C"));
 
-        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getIdUsuario(), producto.getIdProducto(), 18.0, "TARJETA", "COMPLETADA", "V-010", new Date()));
+        ventaRepository.saveAndFlush(crearVenta(cliente.getIdCliente(), usuario.getId(), producto.getIdProducto(), 18.0, "TARJETA", "COMPLETADA", "V-010", new Date()));
 
         List<Object[]> historial = ventaRepository.listarVentasConNombres();
         assertFalse(historial.isEmpty());
         assertTrue(historial.stream().anyMatch(fila -> "Maria Gomez".equals(fila[10]) && "Vitamina C".equals(fila[11])));
 
-        List<Object[]> misCompras = ventaRepository.listarMisComprasRealizadas(usuario.getIdUsuario());
+        List<Object[]> misCompras = ventaRepository.listarMisComprasRealizadas(usuario.getId());
         assertTrue(misCompras.stream().anyMatch(fila -> "V-010".equals(fila[0])));
     }
 
@@ -95,9 +95,12 @@ class VentaRepositoryTest {
         return categoria;
     }
 
-    private Usuario crearUsuario(String username) {
+    private Usuario crearUsuario(String email) {
         Usuario usuario = new Usuario();
-        usuario.setUsername(username);
+        usuario.setUsername(email);
+        usuario.setNombre("Cliente");
+        usuario.setApellido("Prueba");
+        usuario.setEmail(email);
         usuario.setPassword("secret");
         usuario.setRol("ADMIN");
         return usuario;

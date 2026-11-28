@@ -45,7 +45,7 @@ class VentaClienteRepositoryTest {
     void derivedAndDashboardQueries_returnExpectedValues() {
         String sufijo = String.valueOf(Math.abs((int) (System.nanoTime() % 10000)));
         Usuario usuario = usuarioRepository.saveAndFlush(crearUsuario("user-web-" + sufijo));
-        int idUsuario = usuario.getIdUsuario();
+        int idUsuario = usuario.getId();
         Producto producto = guardarProducto("SKU-WEB-1-" + sufijo, "Jarabe-" + sufijo);
         double ingresosAntes = ventaClienteRepository.obtenerTotalIngresosWeb();
         int completadasAntes = ventaClienteRepository.contarVentasCompletadasWeb();
@@ -78,7 +78,7 @@ class VentaClienteRepositoryTest {
     void findAll_and_sorting_helpers_canSupportServiceQueries() {
         String sufijo = String.valueOf(Math.abs((int) (System.nanoTime() % 10000)));
         Usuario usuario = usuarioRepository.saveAndFlush(crearUsuario("user-sort-" + sufijo));
-        int idUsuario = usuario.getIdUsuario();
+        int idUsuario = usuario.getId();
         ventaClienteRepository.saveAndFlush(crearVenta(idUsuario, "PED-2026-" + sufijo, "PENDIENTE", 15.0));
         ventaClienteRepository.saveAndFlush(crearVenta(idUsuario, "PED-2026-" + (Integer.parseInt(sufijo) + 1), "PENDIENTE", 25.0));
 
@@ -134,9 +134,12 @@ class VentaClienteRepositoryTest {
         return categoria;
     }
 
-    private Usuario crearUsuario(String username) {
+    private Usuario crearUsuario(String email) {
         Usuario usuario = new Usuario();
-        usuario.setUsername(username);
+        usuario.setUsername(email);
+        usuario.setNombre("Cliente");
+        usuario.setApellido("Prueba");
+        usuario.setEmail(email);
         usuario.setPassword("secret");
         usuario.setRol("CLIENTE");
         return usuario;

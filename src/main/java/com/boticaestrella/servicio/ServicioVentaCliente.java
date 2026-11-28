@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -43,6 +44,7 @@ public class ServicioVentaCliente {
     private final SeriesRepository seriesRepository;
     // 🛒 Inyectamos el repositorio del Carrito
     private final CarritoRepository carritoRepository;
+    private final SmartCareService smartCareService;
 
     public ServicioVentaCliente(VentaClienteRepository ventaClienteRepository,
                                  DetalleVentaClienteRepository detalleVentaClienteRepository,
@@ -50,7 +52,8 @@ public class ServicioVentaCliente {
                                  KardexRepository kardexRepository,
                                  GestorStock gestorStock,
                                  SeriesRepository seriesRepository,
-                                 CarritoRepository carritoRepository) { // 🛒 Añadido al constructor
+                                 CarritoRepository carritoRepository,
+                                 SmartCareService smartCareService) {
         this.ventaClienteRepository = ventaClienteRepository;
         this.detalleVentaClienteRepository = detalleVentaClienteRepository;
         this.productoRepository = productoRepository;
@@ -58,6 +61,7 @@ public class ServicioVentaCliente {
         this.gestorStock = gestorStock;
         this.seriesRepository = seriesRepository;
         this.carritoRepository = carritoRepository;
+        this.smartCareService = smartCareService;
     }
 
     /**
@@ -251,19 +255,45 @@ public class ServicioVentaCliente {
      */
     @Transactional(rollbackFor = Exception.class)
     public PedidoClienteResponseDTO actualizarEstadoPedido(int idVentaCliente, String nuevoEstado, String numeroSeguimiento) throws Exception {
-        VentaCliente venta = ventaClienteRepository.findById(idVentaCliente)
+        VentaCliente venta = ventaClienteRepository.findByIdForUpdate(idVentaCliente)
                 .orElseThrow(() -> new Exception("Pedido no encontrado"));
 
+        if ("CANCELADO".equals(venta.getEstado())) {
+            throw new Exception("No se puede actualizar un pedido cancelado.");
+        }
+
+        boolean primeraEntrega = "ENTREGADO".equals(nuevoEstado)
+                && venta.getFechaEntregaReal() == null;
         venta.setEstado(nuevoEstado);
         if (numeroSeguimiento != null && !numeroSeguimiento.isEmpty()) {
             venta.setNumeroSeguimiento(numeroSeguimiento);
         }
 
-        if ("ENTREGADO".equals(nuevoEstado)) {
+        if ("ENTREGADO".equals(nuevoEstado) && venta.getFechaEntregaReal() == null) {
             venta.setFechaEntregaReal(LocalDateTime.now());
         }
 
         VentaCliente ventaActualizada = ventaClienteRepository.save(venta);
+
+        if (primeraEntrega) {
+            List<DetalleVentaCliente> detalles = detalleVentaClienteRepository
+                    .findByIdVentaCliente(ventaActualizada.getIdVentaCliente());
+            Map<Integer, Integer> cantidadesPorProducto = new LinkedHashMap<>();
+            for (DetalleVentaCliente detalle : detalles) {
+                cantidadesPorProducto.merge(
+                        detalle.getIdProducto(),
+                        detalle.getCantidad(),
+                        Math::addExact
+                );
+            }
+            for (Map.Entry<Integer, Integer> compra : cantidadesPorProducto.entrySet()) {
+                smartCareService.reponerTratamientoDesdeCompra(
+                        ventaActualizada.getIdUsuario(),
+                        compra.getKey(),
+                        compra.getValue()
+                );
+            }
+        }
 
         return obtenerPedidoPorId(ventaActualizada.getIdVentaCliente());
     }
@@ -273,7 +303,7 @@ public class ServicioVentaCliente {
      */
     @Transactional(rollbackFor = Exception.class)
     public void cancelarPedido(int idVentaCliente) throws Exception {
-        VentaCliente venta = ventaClienteRepository.findById(idVentaCliente)
+        VentaCliente venta = ventaClienteRepository.findByIdForUpdate(idVentaCliente)
                 .orElseThrow(() -> new Exception("Pedido no encontrado"));
 
         if ("ENVIADO".equals(venta.getEstado()) || "ENTREGADO".equals(venta.getEstado())) {

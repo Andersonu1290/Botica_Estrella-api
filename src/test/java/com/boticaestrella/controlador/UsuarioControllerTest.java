@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import java.util.List;
 
+import com.boticaestrella.dto.RegistroRequestDTO;
 import com.boticaestrella.modelo.Usuario;
 import com.boticaestrella.servicio.ServicioUsuario;
 
@@ -34,20 +35,39 @@ public class UsuarioControllerTest {
 
     @Test
     void registrarUsuario_missingFields_returnsBadRequest() {
-        Usuario u = new Usuario();
-        ResponseEntity<?> resp = usuarioController.registrarUsuario(u);
+        RegistroRequestDTO registro = new RegistroRequestDTO(
+                null, null, null, null, null, null, null
+        );
+        ResponseEntity<?> resp = usuarioController.registrarUsuario(registro);
         assertEquals(400, resp.getStatusCode().value());
     }
 
     @Test
     void registrarClienteDesdeTienda_setsRoleAndDelegates() {
-        Usuario u = new Usuario();
-        u.setUsername("c");
-        u.setPassword("p");
+        RegistroRequestDTO registro = new RegistroRequestDTO(
+                "Cliente", "Demo", "12345678", "987654321", "c@example.com", "p", "ADMIN"
+        );
         when(servicioUsuario.registrarNuevoPersonal(any())).thenReturn(true);
-        ResponseEntity<?> resp = usuarioController.registrarClienteDesdeTienda(u);
+        ResponseEntity<?> resp = usuarioController.registrarClienteDesdeTienda(registro);
         assertEquals(201, resp.getStatusCode().value());
-        assertEquals("CLIENTE", u.getRol());
+        verify(servicioUsuario).registrarNuevoPersonal(argThat(usuario ->
+                "CLIENTE".equals(usuario.getRol())
+                        && "c@example.com".equals(usuario.getEmail())
+                        && "c@example.com".equals(usuario.getUsername())
+                        && "12345678".equals(usuario.getDni())
+        ));
+    }
+
+    @Test
+    void registrarClienteDesdeTienda_requiresDniAndPhone() {
+        RegistroRequestDTO registro = new RegistroRequestDTO(
+                "Cliente", "Demo", null, null, "c@example.com", "p", null
+        );
+
+        ResponseEntity<?> resp = usuarioController.registrarClienteDesdeTienda(registro);
+
+        assertEquals(400, resp.getStatusCode().value());
+        verify(servicioUsuario, never()).registrarNuevoPersonal(any());
     }
 }
 

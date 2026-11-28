@@ -1,5 +1,6 @@
 package com.boticaestrella.modelo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 
@@ -65,6 +66,10 @@ public class TratamientoSmartCare {
     @Column(name = "estado", length = 20)
     private String estado = "ACTIVO";
 
+    @JsonIgnore
+    @Column(name = "alerta_enviada", nullable = false)
+    private boolean alertaEnviada;
+
     @Transient
     private boolean alertaCritica;
 
@@ -124,6 +129,9 @@ public class TratamientoSmartCare {
     
     public String getEstado() { return estado; }
     public void setEstado(String estado) { this.estado = estado; }
+
+    public boolean isAlertaEnviada() { return alertaEnviada; }
+    public void setAlertaEnviada(boolean alertaEnviada) { this.alertaEnviada = alertaEnviada; }
     
     public boolean isAlertaCritica() { return alertaCritica; }
     public void setAlertaCritica(boolean alertaCritica) { this.alertaCritica = alertaCritica; }

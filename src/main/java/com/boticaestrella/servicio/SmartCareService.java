@@ -11,17 +11,21 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.boticaestrella.dto.OcrResponseDTO;
+import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
 import com.boticaestrella.modelo.Producto;
 import com.boticaestrella.modelo.TomaTratamiento;
 import com.boticaestrella.modelo.TratamientoSmartCare;
@@ -45,6 +49,7 @@ public class SmartCareService {
 
     private final TratamientoSmartCareRepository smartCareRepository;
     private final TomaTratamientoRepository tomaTratamientoRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper = new ObjectMapper();
     
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -55,9 +60,11 @@ public class SmartCareService {
     private String geminiApiKey;
 
     public SmartCareService(TratamientoSmartCareRepository smartCareRepository, 
-                            TomaTratamientoRepository tomaTratamientoRepository) {
+                            TomaTratamientoRepository tomaTratamientoRepository,
+                            ApplicationEventPublisher eventPublisher) {
         this.smartCareRepository = smartCareRepository;
         this.tomaTratamientoRepository = tomaTratamientoRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     // =====================================================================
@@ -331,6 +338,24 @@ public class SmartCareService {
         return tratamientos;
     }
 
+    @Transactional(readOnly = true)
+    public Optional<String> obtenerCorreoPacienteParaAlerta(int idTratamiento) {
+        return smartCareRepository.findCorreoUsuarioParaAlerta(idTratamiento);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void registrarEnvioAlertaExitoso(int idTratamiento) throws Exception {
+        TratamientoSmartCare tratamiento = smartCareRepository.findById(idTratamiento)
+                .orElseThrow(() -> new Exception("El tratamiento no existe."));
+
+        if (!"ACTIVO".equals(tratamiento.getEstado())) {
+            throw new Exception("Solo se pueden registrar alertas de tratamientos activos.");
+        }
+
+        tratamiento.setAlertaEnviada(true);
+        smartCareRepository.save(tratamiento);
+    }
+
     // =====================================================================
     // FASE 2: GESTIÓN DE CICLO DE VIDA (CRUD) Y CONSUMO
     // =====================================================================
@@ -457,6 +482,10 @@ public class SmartCareService {
             throw new Exception("Acceso denegado.");
         }
 
+        long diasCoberturaPrevios = existente.getFechaAgotamiento() == null
+                ? existente.getDiasRestantes()
+                : ChronoUnit.DAYS.between(LocalDate.now(), existente.getFechaAgotamiento());
+
         // Modificamos únicamente los datos de la pauta médica, NO la fecha de inicio ni cantidad comprada
         existente.setDosis(datosNuevos.getDosis());
         existente.setFrecuenciaHoras(datosNuevos.getFrecuenciaHoras());
@@ -469,8 +498,85 @@ public class SmartCareService {
         
         existente.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
         existente.setDiasRestantes(diasDuracionRestante);
+        boolean entraEnUmbralAlerta = diasCoberturaPrevios > 3 && diasDuracionRestante <= 3;
+        if (diasDuracionRestante > 3 || entraEnUmbralAlerta) {
+            existente.setAlertaEnviada(false);
+        }
 
-        return smartCareRepository.save(existente);
+        TratamientoSmartCare actualizado = smartCareRepository.save(existente);
+        eventPublisher.publishEvent(new TratamientoPautaActualizadaEvent(idTratamiento));
+        return actualizado;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void reponerTratamientoDesdeCompra(int idUsuario, int idProducto, int unidadesCompradas) {
+        if (unidadesCompradas <= 0) {
+            throw new IllegalArgumentException("La cantidad comprada debe ser mayor que cero.");
+        }
+
+        List<TratamientoSmartCare> tratamientos = smartCareRepository
+                .findActivosByUsuarioAndProducto(idUsuario, idProducto);
+        if (tratamientos.isEmpty()) {
+            return;
+        }
+
+        TratamientoSmartCare tratamiento = tratamientos.stream()
+                .min(Comparator.comparing(TratamientoSmartCare::getFechaAgotamiento)
+                        .thenComparing(TratamientoSmartCare::getIdTratamiento))
+                .orElseThrow();
+
+        int unidadesPorToma = tratamiento.getCantidadPorToma();
+        if (unidadesPorToma <= 0) {
+            throw new IllegalStateException("El tratamiento tiene una cantidad por toma inválida.");
+        }
+
+        int cantidadInicialAnterior = tratamiento.getCantidadInicial();
+        int cantidadInicialNueva = Math.addExact(cantidadInicialAnterior, unidadesCompradas);
+        tratamiento.setCantidadInicial(cantidadInicialNueva);
+        tratamiento.setStockActual(Math.addExact(tratamiento.getStockActual(), unidadesCompradas));
+
+        List<TomaTratamiento> tomas = tomaTratamientoRepository
+                .findByIdTratamientoOrderByFechaHoraProgramadaAsc(tratamiento.getIdTratamiento());
+        LocalDateTime ahora = LocalDateTime.now().withNano(0);
+        LocalDateTime ultimaTomaPendiente = tomas.stream()
+                .filter(toma -> "PENDIENTE".equals(toma.getEstado()))
+                .map(TomaTratamiento::getFechaHoraProgramada)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+
+        int frecuenciaHoras = Math.max(1, tratamiento.getFrecuenciaHoras());
+        LocalDateTime proximaToma = ultimaTomaPendiente == null || ultimaTomaPendiente.isBefore(ahora)
+                ? ahora
+                : ultimaTomaPendiente.plusHours(frecuenciaHoras);
+        List<TomaTratamiento> nuevasTomas = new ArrayList<>();
+        int cantidadNuevasTomas = (cantidadInicialNueva / unidadesPorToma)
+                - (cantidadInicialAnterior / unidadesPorToma);
+        for (int i = 0; i < cantidadNuevasTomas; i++) {
+            TomaTratamiento nuevaToma = new TomaTratamiento();
+            nuevaToma.setIdTratamiento(tratamiento.getIdTratamiento());
+            nuevaToma.setFechaHoraProgramada(proximaToma);
+            nuevaToma.setEstado("PENDIENTE");
+            nuevasTomas.add(nuevaToma);
+            proximaToma = proximaToma.plusHours(frecuenciaHoras);
+        }
+
+        if (!nuevasTomas.isEmpty()) {
+            tomaTratamientoRepository.saveAll(nuevasTomas);
+        }
+
+        int frecuenciaParaCalculo = tratamiento.getFrecuenciaHoras() > 0
+                ? tratamiento.getFrecuenciaHoras()
+                : 24;
+        double tomasPorDia = 24.0 / frecuenciaParaCalculo;
+        int diasDuracionRestante = (int) (tratamiento.getStockActual()
+                / (tomasPorDia * unidadesPorToma));
+        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
+        tratamiento.setDiasRestantes(Math.max(0, diasDuracionRestante));
+        if (diasDuracionRestante > 3) {
+            tratamiento.setAlertaEnviada(false);
+        }
+
+        smartCareRepository.save(tratamiento);
     }
 
     // =====================================================================

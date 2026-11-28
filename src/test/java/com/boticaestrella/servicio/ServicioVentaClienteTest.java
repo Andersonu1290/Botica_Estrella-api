@@ -61,6 +61,9 @@ class ServicioVentaClienteTest {
     @Mock
     private CarritoRepository carritoRepository;
 
+    @Mock
+    private SmartCareService smartCareService;
+
     @Captor
     private ArgumentCaptor<VentaCliente> ventaCaptor;
 
@@ -78,7 +81,8 @@ class ServicioVentaClienteTest {
                 kardexRepository,
                 gestorStock,
                 seriesRepository,
-                carritoRepository
+                carritoRepository,
+                smartCareService
         );
     }
 
@@ -147,7 +151,7 @@ class ServicioVentaClienteTest {
         Producto producto = crearProducto(1, 3, 3, "SKU-2", "Crema");
         List<Series> seriesAsignadas = crearSeriesAsignadas(1, 2);
 
-        when(ventaClienteRepository.findById(18)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.findByIdForUpdate(18)).thenReturn(Optional.of(venta));
         when(detalleVentaClienteRepository.findByIdVentaCliente(18)).thenReturn(List.of(detalle));
         when(productoRepository.findById(1)).thenReturn(Optional.of(producto));
         when(productoRepository.save(any(Producto.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -164,6 +168,54 @@ class ServicioVentaClienteTest {
         verify(kardexRepository).save(any());
         verify(ventaClienteRepository).save(ventaCaptor.capture());
         assertEquals("CANCELADO", ventaCaptor.getValue().getEstado());
+    }
+
+    @Test
+    void actualizarEstadoPedido_reponeTratamientoAlEntregarUnaSolaVez() throws Exception {
+        VentaCliente venta = crearVenta(21, 7, "PED-2026-00021", "ENVIADO");
+        DetalleVentaCliente detalle = crearDetalle(3, 21, 1, 4, 15.0, 60.0, 0.0);
+        Producto producto = crearProducto(1, 10, 3, "SKU-1", "Medicamento");
+        when(ventaClienteRepository.findByIdForUpdate(21)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.findById(21)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.save(any(VentaCliente.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(detalleVentaClienteRepository.findByIdVentaCliente(21)).thenReturn(List.of(detalle));
+        when(productoRepository.findById(1)).thenReturn(Optional.of(producto));
+
+        servicioVentaCliente.actualizarEstadoPedido(21, "ENTREGADO", null);
+        servicioVentaCliente.actualizarEstadoPedido(21, "ENTREGADO", null);
+
+        verify(smartCareService).reponerTratamientoDesdeCompra(7, 1, 4);
+    }
+
+    @Test
+    void actualizarEstadoPedido_noRepiteReposicionSiElPedidoVuelveAEntregado() throws Exception {
+        VentaCliente venta = crearVenta(23, 7, "PED-2026-00023", "ENVIADO");
+        DetalleVentaCliente detalle = crearDetalle(4, 23, 1, 2, 15.0, 30.0, 0.0);
+        Producto producto = crearProducto(1, 10, 3, "SKU-1", "Medicamento");
+        when(ventaClienteRepository.findByIdForUpdate(23)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.findById(23)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.save(any(VentaCliente.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(detalleVentaClienteRepository.findByIdVentaCliente(23)).thenReturn(List.of(detalle));
+        when(productoRepository.findById(1)).thenReturn(Optional.of(producto));
+
+        servicioVentaCliente.actualizarEstadoPedido(23, "ENTREGADO", null);
+        servicioVentaCliente.actualizarEstadoPedido(23, "ENVIADO", null);
+        servicioVentaCliente.actualizarEstadoPedido(23, "ENTREGADO", null);
+
+        verify(smartCareService).reponerTratamientoDesdeCompra(7, 1, 2);
+    }
+
+    @Test
+    void actualizarEstadoPedido_noReintegraTratamientoMientrasPedidoNoEsteEntregado() throws Exception {
+        VentaCliente venta = crearVenta(22, 7, "PED-2026-00022", "PENDIENTE");
+        when(ventaClienteRepository.findByIdForUpdate(22)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.findById(22)).thenReturn(Optional.of(venta));
+        when(ventaClienteRepository.save(any(VentaCliente.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(detalleVentaClienteRepository.findByIdVentaCliente(22)).thenReturn(List.of());
+
+        servicioVentaCliente.actualizarEstadoPedido(22, "ENVIADO", "TRACK-22");
+
+        org.mockito.Mockito.verifyNoInteractions(smartCareService);
     }
 
     @Test

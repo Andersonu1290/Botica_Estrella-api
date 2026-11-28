@@ -31,29 +31,58 @@ public class ServicioUsuarioTest {
     void testValidarAcceso_success() {
         Usuario u = new Usuario();
         u.setUsername("juan");
+        u.setEmail("juan@example.com");
         u.setPassword("hash-pwd");
 
-        when(usuarioRepository.findByUsername("juan")).thenReturn(Optional.of(u));
+        when(usuarioRepository.findByEmail("juan@example.com")).thenReturn(Optional.of(u));
         when(passwordEncoder.matches("pwd", "hash-pwd")).thenReturn(true);
 
-        Usuario res = servicioUsuario.validarAcceso("juan", "pwd");
+        Usuario res = servicioUsuario.validarAcceso("JUAN@example.com", "pwd");
         assertNotNull(res);
-        assertEquals("juan", res.getUsername());
+        assertEquals("juan@example.com", res.getEmail());
+        verify(usuarioRepository).findByEmail("juan@example.com");
     }
 
     @Test
     void testValidarAcceso_invalid_returnsNull() {
-        when(usuarioRepository.findByUsername("x")).thenReturn(Optional.empty());
-        assertNull(servicioUsuario.validarAcceso("x", "y"));
+        when(usuarioRepository.findByEmail("x@example.com")).thenReturn(Optional.empty());
+        assertNull(servicioUsuario.validarAcceso("x@example.com", "y"));
     }
 
     @Test
-    void testRegistrarNuevoPersonal_existingUsername_returnsFalse() {
+    void testValidarAcceso_legacyUsername_success() {
         Usuario u = new Usuario();
-        u.setUsername("exists");
-        when(usuarioRepository.existsByUsername("exists")).thenReturn(true);
+        u.setUsername("cliente-antiguo");
+        u.setPassword("hash-pwd");
+        when(usuarioRepository.findByEmail("cliente-antiguo")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByUsername("cliente-antiguo")).thenReturn(Optional.of(u));
+        when(passwordEncoder.matches("pwd", "hash-pwd")).thenReturn(true);
+
+        assertSame(u, servicioUsuario.validarAcceso("cliente-antiguo", "pwd"));
+    }
+
+    @Test
+    void testRegistrarNuevoPersonal_existingEmail_returnsFalse() {
+        Usuario u = new Usuario();
+        u.setUsername("exists@example.com");
+        u.setEmail("exists@example.com");
+        when(usuarioRepository.existsByEmail("exists@example.com")).thenReturn(true);
 
         boolean ok = servicioUsuario.registrarNuevoPersonal(u);
+        assertFalse(ok);
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    @Test
+    void testRegistrarNuevoPersonal_existingDni_returnsFalse() {
+        Usuario u = new Usuario();
+        u.setUsername("new@example.com");
+        u.setEmail("new@example.com");
+        u.setDni("12345678");
+        when(usuarioRepository.existsByDni("12345678")).thenReturn(true);
+
+        boolean ok = servicioUsuario.registrarNuevoPersonal(u);
+
         assertFalse(ok);
         verify(usuarioRepository, never()).save(any());
     }

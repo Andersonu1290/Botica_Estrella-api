@@ -33,24 +33,27 @@ public class LoginController {
     public ResponseEntity<?> ingresar(@RequestBody LoginRequestDTO credentials) {
         
         // Extraemos los datos directamente de tu nuevo DTO
-        String username = credentials.username();
+        String identificador = credentials.identificador();
         String password = credentials.password();
 
         // Validamos que los parámetros no vengan vacíos en la petición REST
-        if (username == null || password == null) {
+        if (identificador == null || password == null) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("error", "Debe proporcionar obligatoriamente un usuario y una contraseña."));
+                    .body(Map.of("error", "Debe proporcionar obligatoriamente un usuario/correo y una contraseña."));
         }
 
         // Ejecutamos tu lógica del servicio que interactúa con UsuarioRepository
-        Usuario usuario = servicioUsuario.validarAcceso(username, password);
+        Usuario usuario = servicioUsuario.validarAcceso(identificador, password);
 
         if (usuario != null) {
             // Limpieza de seguridad: evitamos enviar el hash del password de vuelta al cliente
             usuario.setPassword(null);
 
             // Generar token JWT con expiración y rol
-            String token = jwtUtil.generateToken(usuario.getUsername(), usuario.getRol());
+            String subject = usuario.getEmail() == null || usuario.getEmail().isBlank()
+                    ? usuario.getUsername()
+                    : usuario.getEmail();
+            String token = jwtUtil.generateToken(subject, usuario.getRol());
 
             // Devolver token y datos del usuario (sin password)
             return ResponseEntity.ok(Map.of(

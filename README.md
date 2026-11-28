@@ -87,6 +87,27 @@ mvn spring-boot:run
 
 ```
 
+## Alertas de tratamientos SmartCare
+
+La aplicación revisa automáticamente las alertas SmartCare cada minuto mientras está activa y vuelve a revisar inmediatamente el tratamiento cuando se guarda una edición de su pauta (después de confirmar la transacción). Procesa tratamientos activos con hasta 3 días de cobertura y sin alerta enviada. El endpoint manual `POST /api/v1/smartcare/cron/enviar-alertas` sigue disponible para pruebas y se autoriza mediante el header `X-Cron-Secret`; configura `SMARTCARE_CRON_SECRET` con un valor aleatorio de al menos 32 caracteres y llama la ruta únicamente por HTTPS. La ruta permite el paso por Spring Security solo para que este secreto sea validado por el controlador.
+
+Configura el SMTP mediante variables de entorno:
+
+| Variable | Uso | Valor de desarrollo |
+| --- | --- | --- |
+| `MAIL_HOST` | Host SMTP | `smtp.gmail.com` |
+| `MAIL_PORT` | Puerto SMTP | `587` |
+| `MAIL_USERNAME` | Cuenta autenticada | Cuenta remitente |
+| `MAIL_PASSWORD` | Clave SMTP | Contraseña de aplicación de Gmail, no la contraseña normal |
+| `MAIL_FROM` | Dirección visible del remitente | `MAIL_USERNAME` si se omite |
+| `MAIL_SMTP_AUTH` | Habilita autenticación SMTP | `true` |
+| `MAIL_SMTP_STARTTLS` | Habilita STARTTLS | `true` |
+| `SMARTCARE_CRON_SECRET` | Secreto del endpoint cron | Generar uno aleatorio de 32+ caracteres |
+
+El proceso devuelve un resumen de enviados, destinatarios sin correo y tratamientos fallidos. Los fallos SMTP no marcan la alerta como enviada, por lo que podrán reintentarse en la siguiente llamada. En producción, utiliza un proveedor de correo transaccional y guarda las variables en el gestor de secretos del hosting.
+
+En local, `application.properties` usa variables de entorno para las credenciales: `DB_PASS`, `GEMINI_API_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `SMARTCARE_CRON_SECRET`. `DB_URL` y `DB_USER` tienen valores locales por defecto; `JWT_SECRET` tiene una clave de desarrollo local que puedes sobrescribir con una variable de entorno. No guardes credenciales reales en el archivo ni en Git. En Render configura `JWT_SECRET`; `application-prod.properties` lo exige y el perfil `prod` está activado por el Dockerfile.
+
 
 
 > *"La excelencia en ingeniería no es hacer que funcione, es hacer que sea robusto, escalable y mantenible."*

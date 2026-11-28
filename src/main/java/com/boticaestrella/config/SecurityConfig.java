@@ -72,6 +72,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/carrito/**").authenticated()
                 .requestMatchers("/api/v1/pedidos/**").authenticated()
                 .requestMatchers("/api/v1/perfil/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/smartcare/cron/enviar-alertas").permitAll()
                 // -> AGREGA ESTA LÍNEA <-
                 .requestMatchers("/api/v1/smartcare/**").authenticated()
 
