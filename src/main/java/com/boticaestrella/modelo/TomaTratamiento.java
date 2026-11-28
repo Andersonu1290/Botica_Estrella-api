@@ -1,5 +1,6 @@
 package com.boticaestrella.modelo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -16,9 +17,11 @@ public class TomaTratamiento {
     private int idTratamiento;
 
     @Column(name = "fecha_hora_programada", nullable = false)
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime fechaHoraProgramada;
 
     @Column(name = "fecha_hora_real")
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime fechaHoraReal;
 
     @Column(name = "estado", nullable = false, length = 20)

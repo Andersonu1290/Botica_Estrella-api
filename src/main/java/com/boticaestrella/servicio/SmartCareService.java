@@ -36,9 +36,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class SmartCareService {
 
     private static final List<String> MODELOS = List.of(
-            "gemini-3.8-flash",       // principal
-            "gemini-3.6-flash",       // respaldo 1
-            "gemini-3.5-flash-lite"   // respaldo 2
+            "gemini-4-hydrogen",      // principal
+            "gemini-3.8-flash",       // respaldo 1
+            "gemini-3.6-flash"       // respaldo 2
     );
 
     private static final int MAX_INTENTOS_POR_MODELO = 3;
@@ -76,14 +76,14 @@ public class SmartCareService {
         }
         mimeType = mimeType.split(";")[0]; 
 
-        // Nuevo Schema incluyendo cantidadPorToma y unidadMedida
+        // Extraemos cada medicamento por separado para poder registrar tratamientos individuales.
         String requestBody = """
         {
           "contents": [
             {
               "parts": [
                 {
-                  "text": "Analiza esta receta médica manuscrita. Extrae los datos del PRIMER medicamento. Si no encuentras un valor numérico, usa 0. No uses markdown."
+                  "text": "Analiza toda la receta médica, impresa o manuscrita. Extrae TODOS los medicamentos prescritos; crea un elemento independiente por cada medicamento y no combines sus datos. Para cada uno extrae nombre, dosis, unidad, cantidad por toma, frecuencia en horas y cantidad total. Ignora datos del paciente, diagnóstico e instrucciones generales. Si un dato numérico no aparece o no se puede leer, usa 0. Conserva el texto detectado en textoCrudo. No uses markdown."
                 },
                 {
                   "inlineData": {
@@ -99,15 +99,24 @@ public class SmartCareService {
             "responseSchema": {
               "type": "OBJECT",
               "properties": {
-                "nombreMedicamento": { "type": "STRING", "description": "Nombre del fármaco recetado" },
-                "dosis": { "type": "STRING", "description": "Concentración del medicamento, ej: 500 mg" },
-                "unidadMedida": { "type": "STRING", "description": "Unidad de consumo (ej: tableta, cápsula, ml, cucharada)" },
-                "cantidadPorToma": { "type": "INTEGER", "description": "Cuánto se debe consumir en cada toma (ej: 1, 2, 5). Solo número entero." },
-                "frecuenciaHoras": { "type": "INTEGER", "description": "Frecuencia en horas (solo el número entero). Ej: si dice c/8h pon 8" },
-                "cantidad": { "type": "INTEGER", "description": "Cantidad total a comprar del tratamiento (solo el número entero)" },
+                "medicamentos": {
+                  "type": "ARRAY",
+                  "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                      "nombreMedicamento": { "type": "STRING", "description": "Nombre de este medicamento" },
+                      "dosis": { "type": "STRING", "description": "Concentración, ej: 500 mg" },
+                      "unidadMedida": { "type": "STRING", "description": "Unidad, ej: tableta, cápsula o ml" },
+                      "cantidadPorToma": { "type": "INTEGER", "description": "Unidades de este medicamento en cada toma" },
+                      "frecuenciaHoras": { "type": "INTEGER", "description": "Intervalo en horas, ej: c/8h = 8" },
+                      "cantidad": { "type": "INTEGER", "description": "Cantidad total prescrita de este medicamento" }
+                    },
+                    "required": ["nombreMedicamento", "dosis", "unidadMedida", "cantidadPorToma", "frecuenciaHoras", "cantidad"]
+                  }
+                },
                 "textoCrudo": { "type": "STRING", "description": "Texto literal detectado en la receta" }
               },
-              "required": ["nombreMedicamento", "dosis", "unidadMedida", "cantidadPorToma", "frecuenciaHoras", "cantidad", "textoCrudo"]
+              "required": ["medicamentos", "textoCrudo"]
             }
           }
         }
@@ -143,15 +152,39 @@ public class SmartCareService {
             throw new Exception("No se pudo interpretar la respuesta de la IA. Intenta con otra foto.");
         }
 
+        List<OcrResponseDTO.MedicamentoDTO> medicamentos = new ArrayList<>();
+        JsonNode listaMedicamentos = datosMedicos.path("medicamentos");
+        if (listaMedicamentos.isArray()) {
+            for (JsonNode medicamento : listaMedicamentos) {
+                String nombre = medicamento.path("nombreMedicamento").asText("").trim();
+                if (!nombre.isEmpty()) {
+                    medicamentos.add(new OcrResponseDTO.MedicamentoDTO(
+                            nombre,
+                            medicamento.path("dosis").asText("No especificada"),
+                            medicamento.path("unidadMedida").asText("unidad"),
+                            medicamento.path("cantidadPorToma").asInt(1),
+                            medicamento.path("frecuenciaHoras").asInt(0),
+                            medicamento.path("cantidad").asInt(0)
+                    ));
+                }
+            }
+        }
+
+        if (medicamentos.isEmpty()) {
+            throw new Exception("No se identificaron medicamentos en la receta. Intenta con una imagen más clara.");
+        }
+
+        OcrResponseDTO.MedicamentoDTO primero = medicamentos.get(0);
         return new OcrResponseDTO(
-                datosMedicos.path("nombreMedicamento").asText("Desconocido"),
-                datosMedicos.path("dosis").asText("No especificada"),
-                datosMedicos.path("unidadMedida").asText("unidad"),
-                datosMedicos.path("cantidadPorToma").asInt(1),
-                datosMedicos.path("frecuenciaHoras").asInt(0),
-                datosMedicos.path("cantidad").asInt(0),
+                primero.nombreMedicamento(),
+                primero.dosis(),
+                primero.unidadMedida(),
+                primero.cantidadPorToma(),
+                primero.frecuenciaHoras(),
+                primero.cantidad(),
                 datosMedicos.path("textoCrudo").asText(""),
-                true
+                true,
+                medicamentos
         );
     }
 
@@ -261,21 +294,21 @@ public class SmartCareService {
 
         // 3. Creación del cronograma estricto en la tabla 'tomas_tratamiento'
         List<TomaTratamiento> cronograma = new ArrayList<>();
-        LocalDateTime fechaHoraIterativa = LocalDateTime.of(
-            tratamiento.getFechaInicio(), 
-            LocalTime.parse(tratamiento.getHoraPrimeraDosis())
-        );
+        LocalDateTime primeraToma = LocalDateTime.of(
+                tratamiento.getFechaInicio(),
+                LocalTime.parse(tratamiento.getHoraPrimeraDosis()));
 
         for (int i = 0; i < totalTomasPosibles; i++) {
+            LocalDateTime fechaHoraProgramada = i == 0
+                    ? primeraToma
+                    : primeraToma.plusHours((long) frecuencia * i);
+
             TomaTratamiento toma = new TomaTratamiento();
             toma.setIdTratamiento(guardado.getIdTratamiento());
-            toma.setFechaHoraProgramada(fechaHoraIterativa);
+            toma.setFechaHoraProgramada(fechaHoraProgramada);
             toma.setEstado("PENDIENTE");
             
             cronograma.add(toma);
-            
-            // Avanzar el reloj para la siguiente toma
-            fechaHoraIterativa = fechaHoraIterativa.plusHours(frecuencia);
         }
 
         tomaTratamientoRepository.saveAll(cronograma);
@@ -335,17 +368,23 @@ public class SmartCareService {
 
         // 2. Buscamos la alarma (PENDIENTE) más antigua y la marcamos como "TOMADO"
         List<TomaTratamiento> tomas = tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(idTratamiento);
+        LocalDateTime fechaHoraReal = LocalDateTime.now();
+        LocalDateTime fechaHoraProgramadaToma = null;
         for (TomaTratamiento toma : tomas) {
             if ("PENDIENTE".equals(toma.getEstado())) {
+                fechaHoraProgramadaToma = toma.getFechaHoraProgramada();
                 toma.setEstado("TOMADO");
-                toma.setFechaHoraReal(LocalDateTime.now());
+                toma.setFechaHoraReal(fechaHoraReal);
                 tomaTratamientoRepository.save(toma);
                 break; // Solo descontamos una toma a la vez
             }
         }
 
-        // 3. MAGIA DE AUTO-FINALIZACIÓN: ¿Le alcanza para otra toma?
-        if (tratamiento.getStockActual() < tratamiento.getCantidadPorToma()) {
+        // 3. Finalizamos cuando ya no queda otra dosis completa o se confirmó todo el cronograma.
+        long totalTomas = tomaTratamientoRepository.countByIdTratamiento(idTratamiento);
+        long tomasConfirmadas = tomaTratamientoRepository.countByIdTratamientoAndEstado(idTratamiento, "TOMADO");
+        if (tratamiento.getStockActual() < tratamiento.getCantidadPorToma()
+                || (totalTomas > 0 && tomasConfirmadas >= totalTomas)) {
             // No le alcanza. El tratamiento se acabó oficialmente.
             tratamiento.setEstado("FINALIZADO");
             tratamiento.setDiasRestantes(0);
@@ -357,7 +396,24 @@ public class SmartCareService {
                 }
             }
         } else {
-            // 4. Si aún le queda medicina, recalculamos los días restantes de forma normal
+            // 4. Reprogramamos desde la pauta original y omitimos intervalos ya vencidos.
+            int frecuenciaHoras = Math.max(1, tratamiento.getFrecuenciaHoras());
+            LocalDateTime baseProximaToma = fechaHoraProgramadaToma != null
+                    ? fechaHoraProgramadaToma
+                    : fechaHoraReal;
+            LocalDateTime proximaToma = baseProximaToma.plusHours(frecuenciaHoras);
+            while (!proximaToma.isAfter(fechaHoraReal)) {
+                proximaToma = proximaToma.plusHours(frecuenciaHoras);
+            }
+            for (TomaTratamiento toma : tomas) {
+                if ("PENDIENTE".equals(toma.getEstado())) {
+                    toma.setFechaHoraProgramada(proximaToma);
+                    tomaTratamientoRepository.save(toma);
+                    proximaToma = proximaToma.plusHours(frecuenciaHoras);
+                }
+            }
+
+            // 5. Si aún le queda medicina, recalculamos los días restantes de forma normal
             double tomasPorDia = 24.0 / (tratamiento.getFrecuenciaHoras() > 0 ? tratamiento.getFrecuenciaHoras() : 24);
             int diasDuracionRestante = (int) (tratamiento.getStockActual() / (tomasPorDia * tratamiento.getCantidadPorToma()));
             tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
@@ -365,6 +421,30 @@ public class SmartCareService {
         }
 
         return smartCareRepository.save(tratamiento);
+    }
+
+    public double calcularAdherenciaGeneral(int idUsuario) {
+        List<TratamientoSmartCare> tratamientos = smartCareRepository.findByIdUsuario(idUsuario);
+        if (tratamientos.isEmpty()) {
+            return 0.0;
+        }
+
+        long totalEsperadas = 0;
+        long totalConfirmadas = 0;
+
+        for (TratamientoSmartCare tratamiento : tratamientos) {
+            totalEsperadas += tratamiento.getCantidadInicial();
+            long tomasConfirmadas = tomaTratamientoRepository.countByIdTratamientoAndEstado(
+                    tratamiento.getIdTratamiento(), "TOMADO");
+            totalConfirmadas += tomasConfirmadas * tratamiento.getCantidadPorToma();
+        }
+
+        if (totalEsperadas == 0) {
+            return 0.0;
+        }
+
+        double adherencia = ((double) totalConfirmadas / totalEsperadas) * 100;
+        return Math.round(adherencia * 10.0) / 10.0;
     }
 
     // 3. Modificar la pauta médica (Update)

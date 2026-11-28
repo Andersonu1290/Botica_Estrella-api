@@ -61,6 +61,12 @@ public class SmartCareController {
         return ResponseEntity.ok(lista);
     }
 
+    @GetMapping("/adherencia/{idUsuario}")
+    public ResponseEntity<Map<String, Double>> obtenerAdherenciaGeneral(@PathVariable int idUsuario) {
+        double adherencia = smartCareService.calcularAdherenciaGeneral(idUsuario);
+        return ResponseEntity.ok(Map.of("adherencia", adherencia));
+    }
+
     // =====================================================================
     // FASE 2: GESTIÓN DE CICLO DE VIDA (CRUD) Y CONSUMO
     // =====================================================================
