@@ -17,6 +17,8 @@ public class PedidoClienteResponseDTO {
     private String emailCliente;
     private String telefonoCliente;
     private String direccionEnvio;
+    private String numeroCalle;
+    private String apartamento;
     private String ciudad;
     private String departamento;
     private String tipoEnvio;
@@ -94,6 +96,12 @@ public class PedidoClienteResponseDTO {
 
     public String getDireccionEnvio() { return direccionEnvio; }
     public void setDireccionEnvio(String direccionEnvio) { this.direccionEnvio = direccionEnvio; }
+
+    public String getNumeroCalle() { return numeroCalle; }
+    public void setNumeroCalle(String numeroCalle) { this.numeroCalle = numeroCalle; }
+
+    public String getApartamento() { return apartamento; }
+    public void setApartamento(String apartamento) { this.apartamento = apartamento; }
 
     public String getCiudad() { return ciudad; }
     public void setCiudad(String ciudad) { this.ciudad = ciudad; }

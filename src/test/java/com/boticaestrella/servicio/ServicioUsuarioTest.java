@@ -62,6 +62,19 @@ public class ServicioUsuarioTest {
     }
 
     @Test
+    void testValidarAcceso_usernameIgnoresCaseForNewAccounts() {
+        Usuario u = new Usuario();
+        u.setUsername("anauser");
+        u.setPassword("hash-pwd");
+        when(usuarioRepository.findByEmail("anauser")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByUsername("AnaUser")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByUsername("anauser")).thenReturn(Optional.of(u));
+        when(passwordEncoder.matches("pwd", "hash-pwd")).thenReturn(true);
+
+        assertSame(u, servicioUsuario.validarAcceso("AnaUser", "pwd"));
+    }
+
+    @Test
     void testRegistrarNuevoPersonal_existingEmail_returnsFalse() {
         Usuario u = new Usuario();
         u.setUsername("exists@example.com");

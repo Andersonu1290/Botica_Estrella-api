@@ -129,6 +129,8 @@ class ServicioVentaClienteTest {
     @Test
     void obtenerPedidoPorId_returnsMappedResponse() throws Exception {
         VentaCliente venta = crearVenta(15, 7, "PED-2026-00015", "PENDIENTE");
+        venta.setNumeroCalle("123");
+        venta.setApartamento("Dpto 301");
         DetalleVentaCliente detalle = crearDetalle(1, 15, 1, 2, 15.0, 30.0, 0.0);
         Producto producto = crearProducto(1, 10, 3, "SKU-1", "Jarabe");
 
@@ -140,6 +142,8 @@ class ServicioVentaClienteTest {
 
         assertEquals(15, response.getIdVentaCliente());
         assertEquals("PED-2026-00015", response.getNroPedido());
+        assertEquals("123", response.getNumeroCalle());
+        assertEquals("Dpto 301", response.getApartamento());
         assertEquals(1, response.getDetalles().size());
         assertEquals("Jarabe", response.getDetalles().get(0).getNombreProducto());
     }

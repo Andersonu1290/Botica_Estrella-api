@@ -30,7 +30,8 @@ public class ServicioUsuario {
         }
         String identificador = email.trim();
         Optional<Usuario> usuarioOpt = usuarioRepository.findByEmail(identificador.toLowerCase(Locale.ROOT))
-                .or(() -> usuarioRepository.findByUsername(identificador));
+                .or(() -> usuarioRepository.findByUsername(identificador))
+                .or(() -> usuarioRepository.findByUsername(identificador.toLowerCase(Locale.ROOT)));
         if (usuarioOpt.isPresent()) {
             Usuario u = usuarioOpt.get();
             if (passwordEncoder.matches(pass, u.getPassword())) {

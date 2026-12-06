@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -256,6 +257,7 @@ public class SmartCareService {
     // =====================================================================
     @Transactional(rollbackFor = Exception.class)
     public TratamientoSmartCare registrarTratamiento(TratamientoSmartCare tratamiento) throws Exception {
+        validarPautaParaRegistro(tratamiento);
 
         if (!tratamiento.isValidadoPorUsuario()) {
             throw new Exception("Seguridad Clínica: El paciente debe confirmar manualmente que los datos extraídos coinciden con la receta física.");
@@ -280,9 +282,8 @@ public class SmartCareService {
             }
         }
 
-        // Prevención de división por cero
-        int cantidadToma = Math.max(1, tratamiento.getCantidadPorToma());
-        int frecuencia = Math.max(1, tratamiento.getFrecuenciaHoras());
+        int cantidadToma = tratamiento.getCantidadPorToma();
+        int frecuencia = tratamiento.getFrecuenciaHoras();
 
         // 1. Cálculo matemático de duraciones
         int totalTomasPosibles = tratamiento.getCantidadInicial() / cantidadToma;
@@ -326,13 +327,22 @@ public class SmartCareService {
     public List<TratamientoSmartCare> listarHistorialPaciente(int idUsuario) {
         // AHORA trae Activos y Finalizados para que Vue.js arme las pestañas
         List<TratamientoSmartCare> tratamientos = smartCareRepository.findByIdUsuario(idUsuario);
-        LocalDate hoy = LocalDate.now();
 
         for (TratamientoSmartCare t : tratamientos) {
-            long diasRestantesCalculados = ChronoUnit.DAYS.between(hoy, t.getFechaAgotamiento());
-            t.setDiasRestantes((int) Math.max(0, diasRestantesCalculados));
+            double diasCoberturaActual = calcularCoberturaEnDias(t);
+            int diasRestantesCalculados = (int) Math.floor(diasCoberturaActual);
+            t.setDiasCobertura(Double.isFinite(diasCoberturaActual) ? diasCoberturaActual : null);
+            t.setDiasRestantes(diasRestantesCalculados);
             // Solo es crítico si aún sigue ACTIVO
-            t.setAlertaCritica(diasRestantesCalculados <= 3 && "ACTIVO".equals(t.getEstado()));
+            t.setAlertaCritica(diasCoberturaActual <= 3 && "ACTIVO".equals(t.getEstado()));
+            if ("ACTIVO".equals(t.getEstado())) {
+                tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(t.getIdTratamiento())
+                        .stream()
+                        .filter(toma -> "PENDIENTE".equals(toma.getEstado()))
+                        .map(TomaTratamiento::getFechaHoraProgramada)
+                        .findFirst()
+                        .ifPresent(t::setProximaToma);
+            }
         }
 
         return tratamientos;
@@ -388,22 +398,18 @@ public class SmartCareService {
             throw new Exception("No tienes suficiente stock en tu botiquín para registrar esta toma. ¡Compra más!");
         }
 
-        // 1. Restamos la dosis que acaba de consumir del inventario del tratamiento
-        tratamiento.setStockActual(tratamiento.getStockActual() - tratamiento.getCantidadPorToma());
-
-        // 2. Buscamos la alarma (PENDIENTE) más antigua y la marcamos como "TOMADO"
+        // Solo una toma pendiente puede confirmar el consumo y descontar unidades.
         List<TomaTratamiento> tomas = tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(idTratamiento);
+        TomaTratamiento tomaRegistrada = tomas.stream()
+                .filter(toma -> "PENDIENTE".equals(toma.getEstado()))
+                .findFirst()
+                .orElseThrow(() -> new Exception("No hay tomas pendientes para registrar."));
+
+        tratamiento.setStockActual(tratamiento.getStockActual() - tratamiento.getCantidadPorToma());
         LocalDateTime fechaHoraReal = LocalDateTime.now();
-        LocalDateTime fechaHoraProgramadaToma = null;
-        for (TomaTratamiento toma : tomas) {
-            if ("PENDIENTE".equals(toma.getEstado())) {
-                fechaHoraProgramadaToma = toma.getFechaHoraProgramada();
-                toma.setEstado("TOMADO");
-                toma.setFechaHoraReal(fechaHoraReal);
-                tomaTratamientoRepository.save(toma);
-                break; // Solo descontamos una toma a la vez
-            }
-        }
+        tomaRegistrada.setEstado("TOMADO");
+        tomaRegistrada.setFechaHoraReal(fechaHoraReal);
+        tomaTratamientoRepository.save(tomaRegistrada);
 
         // 3. Finalizamos cuando ya no queda otra dosis completa o se confirmó todo el cronograma.
         long totalTomas = tomaTratamientoRepository.countByIdTratamiento(idTratamiento);
@@ -421,15 +427,9 @@ public class SmartCareService {
                 }
             }
         } else {
-            // 4. Reprogramamos desde la pauta original y omitimos intervalos ya vencidos.
+            // 4. La próxima dosis se cuenta desde cuando el paciente realmente tomó esta.
             int frecuenciaHoras = Math.max(1, tratamiento.getFrecuenciaHoras());
-            LocalDateTime baseProximaToma = fechaHoraProgramadaToma != null
-                    ? fechaHoraProgramadaToma
-                    : fechaHoraReal;
-            LocalDateTime proximaToma = baseProximaToma.plusHours(frecuenciaHoras);
-            while (!proximaToma.isAfter(fechaHoraReal)) {
-                proximaToma = proximaToma.plusHours(frecuenciaHoras);
-            }
+            LocalDateTime proximaToma = fechaHoraReal.plusHours(frecuenciaHoras);
             for (TomaTratamiento toma : tomas) {
                 if ("PENDIENTE".equals(toma.getEstado())) {
                     toma.setFechaHoraProgramada(proximaToma);
@@ -475,6 +475,7 @@ public class SmartCareService {
     // 3. Modificar la pauta médica (Update)
     @Transactional(rollbackFor = Exception.class)
     public TratamientoSmartCare actualizarTratamiento(int idTratamiento, TratamientoSmartCare datosNuevos, int idUsuario) throws Exception {
+        validarPautaParaActualizacion(datosNuevos);
         TratamientoSmartCare existente = smartCareRepository.findById(idTratamiento)
                 .orElseThrow(() -> new Exception("El tratamiento no existe."));
 
@@ -695,27 +696,28 @@ public class SmartCareService {
             // LÓGICA 1: MATEMÁTICA DE PROYECCIÓN DE INVENTARIO
             // ---------------------------------------------------------
             // Calculamos exactamente cuántas unidades consume al día
-            double tomasPorDia = 24.0 / (t.getFrecuenciaHoras() > 0 ? t.getFrecuenciaHoras() : 24);
-            double consumoDiario = tomasPorDia * t.getCantidadPorToma();
-            
-            // Proyección exacta de días de cobertura restantes con decimales
-            double diasCobertura = t.getStockActual() / consumoDiario;
+            double diasCobertura = calcularCoberturaEnDias(t);
 
-            if (t.getStockActual() == 0) {
+            if (t.getStockActual() <= 0) {
                 Map<String, Object> notifAgotado = new HashMap<>();
                 notifAgotado.put("id", "AGOTADO-" + t.getIdTratamiento());
                 notifAgotado.put("tipo", "AGOTADO");
-                notifAgotado.put("titulo", "Tratamiento interrumpido 🚨");
-                notifAgotado.put("mensaje", "Te has quedado sin " + t.getNombreMedicamento() + ". Repón tu inventario de inmediato para no perder efectividad.");
+                notifAgotado.put("titulo", "Sin unidades disponibles");
+                notifAgotado.put("mensaje", "Este tratamiento ya no tiene unidades asignadas de "
+                        + t.getNombreMedicamento() + ". Revisa tu botiquín para comprobar si hay unidades libres.");
                 notifAgotado.put("fecha", ahora);
                 notificaciones.add(notifAgotado);
             } else if (diasCobertura <= 3.0) {
                 Map<String, Object> notifStock = new HashMap<>();
                 notifStock.put("id", "STOCK-" + t.getIdTratamiento());
                 notifStock.put("tipo", "ALERTA_STOCK");
-                notifStock.put("titulo", "Alerta de Reposición 📦");
-                int diasEnteros = (int) Math.floor(diasCobertura);
-                notifStock.put("mensaje", "Solo te quedan " + t.getStockActual() + " unidades de " + t.getNombreMedicamento() + " (cobertura estimada para " + diasEnteros + " días).");
+                notifStock.put("titulo", "Revisa tu reposición");
+                String cobertura = diasCobertura < 1
+                        ? "menos de 1 día"
+                        : (int) Math.floor(diasCobertura) + ((int) Math.floor(diasCobertura) == 1 ? " día" : " días");
+                notifStock.put("mensaje", "A este tratamiento le quedan " + t.getStockActual() + " unidades asignadas de "
+                        + t.getNombreMedicamento() + ", con cobertura estimada de " + cobertura
+                        + ". Revisa Mi Botiquín para comprobar si tienes unidades libres.");
                 notifStock.put("fecha", ahora);
                 notificaciones.add(notifStock);
             }
@@ -733,31 +735,30 @@ public class SmartCareService {
                     long minutosDiferencia = java.time.Duration.between(ahora, programada).toMinutes();
 
                     if (minutosDiferencia < 0) {
-                        // MATEMÁTICA: Si la diferencia es negativa, la hora ya pasó (ATRASO)
                         long minutosAtraso = Math.abs(minutosDiferencia);
-                        long horasAtraso = minutosAtraso / 60;
-                        long minRestantes = minutosAtraso % 60;
-                        String tiempoStr = horasAtraso > 0 ? horasAtraso + "h " + minRestantes + "m" : minRestantes + " minutos";
 
                         Map<String, Object> notifAtraso = new HashMap<>();
                         notifAtraso.put("id", "ATRASO-" + toma.getIdToma());
                         notifAtraso.put("tipo", "DOSIS_ATRASADA");
-                        notifAtraso.put("titulo", "Dosis Atrasada ⚠️");
-                        notifAtraso.put("mensaje", "Debiste tomar " + t.getNombreMedicamento() + " hace " + tiempoStr + ". Regístrala si ya la tomaste.");
+                        notifAtraso.put("titulo", "Tienes una toma pendiente");
+                        notifAtraso.put("mensaje", "La toma programada de " + t.getCantidadPorToma() + " "
+                                + t.getUnidadMedida() + " de " + t.getNombreMedicamento() + " fue hace "
+                                + formatearTiempo(minutosAtraso) + ". Si ya la tomaste, puedes registrarla. "
+                                + "Si no, sigue la pauta indicada y no dupliques dosis.");
                         notifAtraso.put("fecha", programada);
                         notificaciones.add(notifAtraso);
                         
                     } else if (minutosDiferencia <= 120) { 
-                        // MATEMÁTICA: Si la diferencia es positiva pero menor a 120 min, falta poco (CUENTA REGRESIVA)
-                        long horasFaltan = minutosDiferencia / 60;
-                        long minFaltan = minutosDiferencia % 60;
-                        String tiempoStr = horasFaltan > 0 ? horasFaltan + "h " + minFaltan + "m" : minFaltan + " minutos";
-
+                        String tiempoHastaToma = minutosDiferencia == 0
+                                ? "ahora"
+                                : "en " + formatearTiempo(minutosDiferencia);
                         Map<String, Object> notifProxima = new HashMap<>();
                         notifProxima.put("id", "PROXIMA-" + toma.getIdToma());
                         notifProxima.put("tipo", "DOSIS_PROXIMA");
-                        notifProxima.put("titulo", "Próxima dosis en " + tiempoStr + " ⏱️");
-                        notifProxima.put("mensaje", "Prepárate para tomar " + t.getCantidadPorToma() + " " + t.getUnidadMedida() + " de " + t.getNombreMedicamento() + ".");
+                        notifProxima.put("titulo", "Próxima toma " + tiempoHastaToma);
+                        notifProxima.put("mensaje", "Ten a mano " + t.getCantidadPorToma() + " "
+                                + t.getUnidadMedida() + " de " + t.getNombreMedicamento()
+                                + " según la pauta registrada.");
                         notifProxima.put("fecha", programada);
                         notificaciones.add(notifProxima);
                     }
@@ -767,10 +768,106 @@ public class SmartCareService {
             }
         }
         
-        // Ordenamos las notificaciones: las más recientes u urgentes primero
-        notificaciones.sort((n1, n2) -> ((LocalDateTime) n2.get("fecha")).compareTo((LocalDateTime) n1.get("fecha")));
+        notificaciones.sort((n1, n2) -> {
+            int prioridad = Integer.compare(
+                    prioridadNotificacion((String) n1.get("tipo")),
+                    prioridadNotificacion((String) n2.get("tipo")));
+            if (prioridad != 0) return prioridad;
+            return ((LocalDateTime) n1.get("fecha")).compareTo((LocalDateTime) n2.get("fecha"));
+        });
         
         return notificaciones;
+    }
+
+    private String formatearTiempo(long minutos) {
+        if (minutos < 60) {
+            return minutos + (minutos == 1 ? " minuto" : " minutos");
+        }
+
+        long horas = minutos / 60;
+        long minutosRestantes = minutos % 60;
+        if (horas < 24) {
+            return minutosRestantes == 0
+                    ? horas + (horas == 1 ? " hora" : " horas")
+                    : horas + (horas == 1 ? " hora y " : " horas y ")
+                            + minutosRestantes + (minutosRestantes == 1 ? " minuto" : " minutos");
+        }
+
+        long dias = horas / 24;
+        long horasRestantes = horas % 24;
+        return horasRestantes == 0
+                ? dias + (dias == 1 ? " día" : " días")
+                : dias + (dias == 1 ? " día y " : " días y ")
+                        + horasRestantes + (horasRestantes == 1 ? " hora" : " horas");
+    }
+
+    private int prioridadNotificacion(String tipo) {
+        return switch (tipo) {
+            case "AGOTADO", "DOSIS_ATRASADA" -> 0;
+            case "ALERTA_STOCK" -> 1;
+            case "DOSIS_PROXIMA" -> 2;
+            default -> 3;
+        };
+    }
+
+    private double calcularCoberturaEnDias(TratamientoSmartCare tratamiento) {
+        int stock = tratamiento.getStockActual();
+        int cantidadPorToma = tratamiento.getCantidadPorToma();
+        int frecuenciaHoras = tratamiento.getFrecuenciaHoras();
+        if (stock <= 0) {
+            return 0.0;
+        }
+        if (cantidadPorToma <= 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+
+        double tomasPorDia = 24.0 / (frecuenciaHoras > 0 ? frecuenciaHoras : 24);
+        double consumoDiario = tomasPorDia * cantidadPorToma;
+        return stock / consumoDiario;
+    }
+
+    private void validarPautaParaRegistro(TratamientoSmartCare tratamiento) {
+        if (tratamiento == null) {
+            throw new IllegalArgumentException("Los datos del tratamiento son obligatorios.");
+        }
+        if (tratamiento.getCantidadInicial() <= 0
+                || tratamiento.getCantidadPorToma() <= 0
+                || tratamiento.getCantidadInicial() < tratamiento.getCantidadPorToma()) {
+            throw new IllegalArgumentException(
+                    "La cantidad inicial debe permitir al menos una toma completa.");
+        }
+        validarFrecuencia(tratamiento.getFrecuenciaHoras());
+        if (tratamiento.getFechaInicio() == null) {
+            throw new IllegalArgumentException("La fecha de inicio es obligatoria.");
+        }
+        validarHoraPrimeraDosis(tratamiento.getHoraPrimeraDosis());
+    }
+
+    private void validarPautaParaActualizacion(TratamientoSmartCare datosNuevos) {
+        if (datosNuevos == null) {
+            throw new IllegalArgumentException("Los datos de la pauta son obligatorios.");
+        }
+        if (datosNuevos.getCantidadPorToma() <= 0) {
+            throw new IllegalArgumentException("La cantidad por toma debe ser mayor que cero.");
+        }
+        validarFrecuencia(datosNuevos.getFrecuenciaHoras());
+    }
+
+    private void validarFrecuencia(int frecuenciaHoras) {
+        if (frecuenciaHoras <= 0) {
+            throw new IllegalArgumentException("La frecuencia debe ser mayor que cero horas.");
+        }
+    }
+
+    private void validarHoraPrimeraDosis(String horaPrimeraDosis) {
+        if (horaPrimeraDosis == null || horaPrimeraDosis.isBlank()) {
+            throw new IllegalArgumentException("La hora de la primera dosis es obligatoria.");
+        }
+        try {
+            LocalTime.parse(horaPrimeraDosis);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException("La hora de la primera dosis debe tener formato HH:mm.", exception);
+        }
     }
     
 }

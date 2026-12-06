@@ -209,6 +209,8 @@ public class ServicioVentaCliente {
                 venta.getNumeroSeguimiento(), venta.getTipoPago(), venta.getTipoTarjeta(),
                 venta.getUltimos4Digitos()
         );
+        response.setNumeroCalle(venta.getNumeroCalle());
+        response.setApartamento(venta.getApartamento());
         response.setDetalles(detallesDTO);
         return response;
     }
@@ -245,6 +247,8 @@ public class ServicioVentaCliente {
                     venta.getNumeroSeguimiento(), venta.getTipoPago(), venta.getTipoTarjeta(),
                     venta.getUltimos4Digitos()
             );
+            response.setNumeroCalle(venta.getNumeroCalle());
+            response.setApartamento(venta.getApartamento());
             response.setDetalles(detallesDTO);
             return response;
         }).collect(Collectors.toList());

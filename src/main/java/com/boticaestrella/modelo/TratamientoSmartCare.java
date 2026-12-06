@@ -1,8 +1,10 @@
 package com.boticaestrella.modelo;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "tratamientos_smartcare")
@@ -73,6 +75,13 @@ public class TratamientoSmartCare {
     @Transient
     private boolean alertaCritica;
 
+    @Transient
+    private Double diasCobertura;
+
+    @Transient
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
+    private LocalDateTime proximaToma;
+
     public TratamientoSmartCare() {}
 
     // GETTERS Y SETTERS
@@ -135,4 +144,10 @@ public class TratamientoSmartCare {
     
     public boolean isAlertaCritica() { return alertaCritica; }
     public void setAlertaCritica(boolean alertaCritica) { this.alertaCritica = alertaCritica; }
+
+    public Double getDiasCobertura() { return diasCobertura; }
+    public void setDiasCobertura(Double diasCobertura) { this.diasCobertura = diasCobertura; }
+
+    public LocalDateTime getProximaToma() { return proximaToma; }
+    public void setProximaToma(LocalDateTime proximaToma) { this.proximaToma = proximaToma; }
 }

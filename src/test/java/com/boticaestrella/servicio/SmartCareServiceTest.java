@@ -15,11 +15,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -122,6 +124,162 @@ class SmartCareServiceTest {
     }
 
     @Test
+    void registrarTratamiento_rechazaPautasSinTomaCompleta() {
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setCantidadInicial(1);
+        tratamiento.setCantidadPorToma(2);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setFechaInicio(LocalDate.now());
+        tratamiento.setHoraPrimeraDosis("08:00");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> smartCareService.registrarTratamiento(tratamiento));
+
+        verify(smartCareRepository, never()).save(any());
+    }
+
+    @Test
+    void actualizarTratamiento_rechazaFrecuenciaInvalidaAntesDeGuardar() {
+        TratamientoSmartCare pauta = nuevaPauta();
+        pauta.setFrecuenciaHoras(0);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> smartCareService.actualizarTratamiento(4, pauta, 12));
+
+        verify(smartCareRepository, never()).save(any());
+    }
+
+    @Test
+    void listarHistorialPaciente_incluyeLaProximaTomaPersistida() {
+        TratamientoSmartCare tratamiento = tratamientoExistente(6);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(3));
+        LocalDateTime proximaToma = LocalDateTime.now().plusHours(8);
+        TomaTratamiento tomaPendiente = new TomaTratamiento();
+        tomaPendiente.setEstado("PENDIENTE");
+        tomaPendiente.setFechaHoraProgramada(proximaToma);
+        when(smartCareRepository.findByIdUsuario(12)).thenReturn(List.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of(tomaPendiente));
+
+        List<TratamientoSmartCare> historial = smartCareService.listarHistorialPaciente(12);
+
+        assertEquals(proximaToma, historial.get(0).getProximaToma());
+    }
+
+    @Test
+    void listarHistorialPaciente_calculaCoberturaDelStockActualAunqueLaFechaEstimadaYaPaso() {
+        TratamientoSmartCare tratamiento = tratamientoExistente(5);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(4);
+        tratamiento.setFechaAgotamiento(LocalDate.now().minusDays(7));
+        when(smartCareRepository.findByIdUsuario(12)).thenReturn(List.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of());
+
+        TratamientoSmartCare listado = smartCareService.listarHistorialPaciente(12).get(0);
+
+        assertEquals(5, listado.getStockActual());
+        assertEquals(0, listado.getDiasRestantes());
+        assertTrue(listado.isAlertaCritica());
+    }
+
+    @Test
+    void listarHistorialPaciente_noMarcaCriticoCuandoCoberturaExactaSuperaTresDias() {
+        TratamientoSmartCare tratamiento = tratamientoExistente(11);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(8);
+        when(smartCareRepository.findByIdUsuario(12)).thenReturn(List.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of());
+
+        TratamientoSmartCare listado = smartCareService.listarHistorialPaciente(12).get(0);
+
+        assertEquals(11.0 / 3.0, listado.getDiasCobertura(), 0.0001);
+        assertEquals(3, listado.getDiasRestantes());
+        assertFalse(listado.isAlertaCritica());
+    }
+
+    @Test
+    void obtenerNotificacionesPaciente_presentaMensajesClarosParaCadaTipo() {
+        TratamientoSmartCare agotado = tratamientoNotificable(1, "Paracetamol", 0);
+        TratamientoSmartCare stockBajo = tratamientoNotificable(2, "Ibuprofeno", 11);
+        stockBajo.setFrecuenciaHoras(4);
+        TratamientoSmartCare dosisAtrasada = tratamientoNotificable(3, "Loratadina", 20);
+        TratamientoSmartCare dosisProxima = tratamientoNotificable(4, "Vitamina D", 20);
+
+        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now().minusDays(7));
+        TomaTratamiento tomaProxima = tomaPendiente(LocalDateTime.now().plusMinutes(60));
+        when(smartCareRepository.findByIdUsuario(12))
+                .thenReturn(List.of(agotado, stockBajo, dosisAtrasada, dosisProxima));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(1)).thenReturn(List.of());
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(2)).thenReturn(List.of());
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(3))
+                .thenReturn(List.of(tomaAtrasada));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of(tomaProxima));
+
+        List<Map<String, Object>> notificaciones = smartCareService.obtenerNotificacionesPaciente(12);
+
+        assertEquals(4, notificaciones.size());
+        assertTrue(mensajeDeTipo(notificaciones, "AGOTADO").contains("ya no tiene unidades asignadas"));
+        assertTrue(mensajeDeTipo(notificaciones, "ALERTA_STOCK").contains("11 unidades asignadas"));
+        assertTrue(mensajeDeTipo(notificaciones, "ALERTA_STOCK").contains("cobertura estimada de 1 día"));
+        assertTrue(mensajeDeTipo(notificaciones, "DOSIS_ATRASADA").contains("7 días"));
+        assertTrue(mensajeDeTipo(notificaciones, "DOSIS_ATRASADA").contains("no dupliques dosis"));
+        assertTrue(mensajeDeTipo(notificaciones, "DOSIS_PROXIMA").contains("Ten a mano"));
+    }
+
+    @Test
+    void registrarToma_calculaProximaDosisDesdeLaHoraRealAunqueLaProgramadaEsteAtrasada() throws Exception {
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setIdUsuario(12);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setStockActual(10);
+
+        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now().minusDays(7));
+        TomaTratamiento siguienteToma = tomaPendiente(LocalDateTime.now().minusDays(7).plusHours(8));
+        when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of(tomaAtrasada, siguienteToma));
+        when(tomaTratamientoRepository.countByIdTratamiento(4)).thenReturn(2L);
+        when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(1L);
+        when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        LocalDateTime antesDeRegistrar = LocalDateTime.now();
+
+        smartCareService.registrarToma(4, 12);
+
+        LocalDateTime despuesDeRegistrar = LocalDateTime.now();
+        assertEquals("TOMADO", tomaAtrasada.getEstado());
+        assertNotNull(tomaAtrasada.getFechaHoraReal());
+        assertFalse(siguienteToma.getFechaHoraProgramada().isBefore(antesDeRegistrar.plusHours(8)));
+        assertFalse(siguienteToma.getFechaHoraProgramada().isAfter(despuesDeRegistrar.plusHours(8)));
+    }
+
+    @Test
+    void registrarToma_sinPendientesNoDescuentaStock() throws Exception {
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setIdUsuario(12);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setStockActual(10);
+        when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of());
+
+        assertThrows(Exception.class, () -> smartCareService.registrarToma(4, 12));
+
+        assertEquals(10, tratamiento.getStockActual());
+        verify(smartCareRepository, never()).save(any());
+    }
+
+    @Test
     void reponerTratamientoDesdeCompra_actualizaElMasUrgenteYAmpliaElCronograma() {
         TratamientoSmartCare urgente = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 29, 14);
         urgente.setAlertaEnviada(true);
@@ -198,5 +356,32 @@ class SmartCareServiceTest {
         pauta.setFrecuenciaHoras(24);
         pauta.setCantidadPorToma(2);
         return pauta;
+    }
+
+    private TomaTratamiento tomaPendiente(LocalDateTime fechaHoraProgramada) {
+        TomaTratamiento toma = new TomaTratamiento();
+        toma.setEstado("PENDIENTE");
+        toma.setFechaHoraProgramada(fechaHoraProgramada);
+        return toma;
+    }
+
+    private TratamientoSmartCare tratamientoNotificable(int id, String nombre, int stockActual) {
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setIdTratamiento(id);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setNombreMedicamento(nombre);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setUnidadMedida("tableta");
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setStockActual(stockActual);
+        return tratamiento;
+    }
+
+    private String mensajeDeTipo(List<Map<String, Object>> notificaciones, String tipo) {
+        return notificaciones.stream()
+                .filter(notificacion -> tipo.equals(notificacion.get("tipo")))
+                .map(notificacion -> (String) notificacion.get("mensaje"))
+                .findFirst()
+                .orElseThrow();
     }
 }

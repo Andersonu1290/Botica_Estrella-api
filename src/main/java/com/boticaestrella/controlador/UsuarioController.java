@@ -78,22 +78,26 @@ public class UsuarioController {
         Usuario nuevoUsuario = crearUsuario(registro, "CLIENTE");
         if (!servicioUsuario.registrarNuevoPersonal(nuevoUsuario)) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("error", "El correo o DNI ya está registrado."));
+                    .body(Map.of("error", "El nombre de usuario, correo o DNI ya está registrado."));
         }
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("mensaje", "Tu cuenta de cliente ha sido creada exitosamente."));
     }
 
-    private String validarRegistro(RegistroRequestDTO registro, boolean requiereDniYTelefono) {
+    private String validarRegistro(RegistroRequestDTO registro, boolean registroPublico) {
         if (registro == null || esVacio(registro.nombre()) || esVacio(registro.apellido())
                 || esVacio(registro.email()) || esVacio(registro.password())) {
             return "Nombre, apellido, correo y contraseña son obligatorios.";
         }
-        if (requiereDniYTelefono && (esVacio(registro.dni()) || esVacio(registro.telefono()))) {
+        if (registroPublico && (esVacio(registro.dni()) || esVacio(registro.telefono()))) {
             return "El DNI y el teléfono son obligatorios.";
         }
+        if (registroPublico && esVacio(registro.username())) {
+            return "El nombre de usuario es obligatorio.";
+        }
         if (registro.nombre().trim().length() > 50 || registro.apellido().trim().length() > 50
+                || (registro.username() != null && registro.username().trim().length() > 50)
                 || (registro.dni() != null && registro.dni().trim().length() > 15)
                 || (registro.telefono() != null && registro.telefono().trim().length() > 20)
                 || registro.email().trim().length() > 100) {
@@ -111,7 +115,8 @@ public class UsuarioController {
 
     private Usuario crearUsuario(RegistroRequestDTO registro, String rol) {
         Usuario usuario = new Usuario();
-        usuario.setUsername(registro.email().trim().toLowerCase(Locale.ROOT));
+        String username = esVacio(registro.username()) ? registro.email() : registro.username();
+        usuario.setUsername(username.trim().toLowerCase(Locale.ROOT));
         usuario.setNombre(registro.nombre().trim());
         usuario.setApellido(registro.apellido().trim());
         usuario.setDni(registro.dni() == null || registro.dni().isBlank() ? null : registro.dni().trim());

@@ -3,6 +3,9 @@ package com.boticaestrella.servicio;
 import com.boticaestrella.dto.ResultadoAlertasSmartCareDTO;
 import com.boticaestrella.modelo.TratamientoSmartCare;
 import com.boticaestrella.repository.TratamientoSmartCareRepository;
+import jakarta.mail.Multipart;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,10 +13,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
 import java.time.LocalDate;
+import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,11 +57,13 @@ class AlertaCorreoSmartCareServiceTest {
     @Test
     void enviarAlertasPendientes_enviaSoloTratamientosDentroDelUmbral() throws Exception {
         TratamientoSmartCare elegible = tratamiento(1, 3);
+        elegible.setNombreMedicamento("Medicamento <especial>");
         TratamientoSmartCare fueraDelUmbral = tratamiento(2, 4);
         when(tratamientoRepository.findByEstadoAndAlertaEnviadaFalse("ACTIVO"))
                 .thenReturn(List.of(elegible, fueraDelUmbral));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(1))
                 .thenReturn(Optional.of("paciente@example.com"));
+        configurarMensajeMime();
 
         ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
 
@@ -68,9 +73,14 @@ class AlertaCorreoSmartCareServiceTest {
         assertEquals(0, resultado.sinCorreo());
         assertTrue(resultado.tratamientosFallidos().isEmpty());
 
-        ArgumentCaptor<SimpleMailMessage> mensaje = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        ArgumentCaptor<MimeMessage> mensaje = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender).send(mensaje.capture());
-        assertEquals("paciente@example.com", mensaje.getValue().getTo()[0]);
+        assertEquals("paciente@example.com", mensaje.getValue().getAllRecipients()[0].toString());
+        assertEquals("Aviso sobre tu tratamiento SmartCare", mensaje.getValue().getSubject());
+        String contenido = textoMime(mensaje.getValue().getContent());
+        assertTrue(contenido.contains("Medicamento &lt;especial&gt;"));
+        assertTrue(contenido.contains("cid:boticaLogo"));
+        assertTrue(contenido.contains("Fecha estimada de agotamiento"));
         verify(smartCareService).registrarEnvioAlertaExitoso(1);
         verify(smartCareService, never()).obtenerCorreoPacienteParaAlerta(2);
     }
@@ -83,7 +93,8 @@ class AlertaCorreoSmartCareServiceTest {
         when(smartCareService.obtenerCorreoPacienteParaAlerta(3))
                 .thenReturn(Optional.of("paciente@example.com"));
         doThrow(new MailSendException("SMTP unavailable"))
-                .when(mailSender).send(any(SimpleMailMessage.class));
+                .when(mailSender).send(any(MimeMessage.class));
+        configurarMensajeMime();
 
         ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
 
@@ -102,7 +113,7 @@ class AlertaCorreoSmartCareServiceTest {
 
         assertEquals(1, resultado.sinCorreo());
         assertEquals(0, resultado.alertasEnviadas());
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, never()).send(any(MimeMessage.class));
         verify(smartCareService, never()).registrarEnvioAlertaExitoso(4);
     }
 
@@ -112,10 +123,11 @@ class AlertaCorreoSmartCareServiceTest {
         when(tratamientoRepository.findById(5)).thenReturn(Optional.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(5))
                 .thenReturn(Optional.of("paciente@example.com"));
+        configurarMensajeMime();
 
         alertaService.enviarAlertaSiCorresponde(5);
 
-        verify(mailSender).send(any(SimpleMailMessage.class));
+        verify(mailSender).send(any(MimeMessage.class));
         verify(smartCareService).registrarEnvioAlertaExitoso(5);
     }
 
@@ -125,6 +137,7 @@ class AlertaCorreoSmartCareServiceTest {
         when(tratamientoRepository.findById(6)).thenReturn(Optional.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(6))
                 .thenReturn(Optional.of("paciente@example.com"));
+        configurarMensajeMime();
         doAnswer(invocation -> {
             tratamiento.setAlertaEnviada(true);
             return null;
@@ -151,8 +164,13 @@ class AlertaCorreoSmartCareServiceTest {
             executor.shutdownNow();
         }
 
-        verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
+        verify(mailSender, times(1)).send(any(MimeMessage.class));
         verify(smartCareService, times(1)).registrarEnvioAlertaExitoso(6);
+    }
+
+    private void configurarMensajeMime() {
+        when(mailSender.createMimeMessage())
+                .thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
     }
 
     private TratamientoSmartCare tratamiento(int id, int diasRestantes) {
@@ -162,5 +180,19 @@ class AlertaCorreoSmartCareServiceTest {
         tratamiento.setNombreMedicamento("Medicamento");
         tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasRestantes));
         return tratamiento;
+    }
+
+    private String textoMime(Object contenido) throws Exception {
+        if (contenido instanceof String texto) {
+            return texto;
+        }
+        if (contenido instanceof Multipart multipart) {
+            StringBuilder texto = new StringBuilder();
+            for (int i = 0; i < multipart.getCount(); i++) {
+                texto.append(textoMime(multipart.getBodyPart(i).getContent()));
+            }
+            return texto.toString();
+        }
+        return "";
     }
 }
