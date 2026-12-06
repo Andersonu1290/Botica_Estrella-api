@@ -1,6 +1,7 @@
 package com.boticaestrella.controlador;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
@@ -86,9 +87,32 @@ public class ProductoController {
             @RequestParam("stockActual") int stockActual,
             @RequestParam("stockMinimo") int stockMinimo,
             @RequestParam("precio") double precio,
+            @RequestParam(value = "contenidoEnvase", required = false) Integer contenidoEnvase,
+            @RequestParam(value = "unidadContenido", required = false) String unidadContenido,
+            @RequestParam(value = "tipoEnvase", required = false) String tipoEnvase,
             @RequestPart(value = "imagen", required = false) MultipartFile imagenFile) {
 
         try {
+            boolean presentacionVacia = contenidoEnvase == null
+                    && (unidadContenido == null || unidadContenido.isBlank())
+                    && (tipoEnvase == null || tipoEnvase.isBlank());
+            boolean presentacionCompleta = contenidoEnvase != null
+                    && contenidoEnvase > 0
+                    && unidadContenido != null && !unidadContenido.isBlank()
+                    && tipoEnvase != null && !tipoEnvase.isBlank();
+            if (!presentacionVacia && !presentacionCompleta) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("error", "Completa una presentación válida: contenido, unidad y tipo de envase."));
+            }
+            if (unidadContenido != null && !List.of("ml", "tableta", "capsula", "unidad")
+                    .contains(unidadContenido.trim().toLowerCase(Locale.ROOT))) {
+                return ResponseEntity.badRequest().body(Map.of("error", "La unidad de contenido no es válida."));
+            }
+            if (tipoEnvase != null && !List.of("frasco", "caja", "paquete", "unidad")
+                    .contains(tipoEnvase.trim().toLowerCase(Locale.ROOT))) {
+                return ResponseEntity.badRequest().body(Map.of("error", "El tipo de envase no es válido."));
+            }
+
             Producto producto = new Producto();
             producto.setIdProducto(idProducto);
             producto.setCodigoSKU(codigoSKU);
@@ -96,6 +120,9 @@ public class ProductoController {
             producto.setIdCategoria(idCategoria);
             producto.setStockActual(stockActual);
             producto.setStockMinimo(stockMinimo);
+            producto.setContenidoEnvase(contenidoEnvase);
+            producto.setUnidadContenido(unidadContenido == null ? null : unidadContenido.trim().toLowerCase(Locale.ROOT));
+            producto.setTipoEnvase(tipoEnvase == null ? null : tipoEnvase.trim().toLowerCase(Locale.ROOT));
             producto.setPrecio(precio);
 
             // Si el cliente adjuntó una imagen, extraemos sus bytes de forma nativa con Spring

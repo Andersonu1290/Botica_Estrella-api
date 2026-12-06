@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,10 +16,10 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,8 @@ public class SmartCareService {
     private final TratamientoSmartCareRepository smartCareRepository;
     private final TomaTratamientoRepository tomaTratamientoRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final DetalleVentaClienteRepository detalleVentaRepository;
+    private final ProductoRepository productoRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
     
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -62,10 +65,14 @@ public class SmartCareService {
 
     public SmartCareService(TratamientoSmartCareRepository smartCareRepository, 
                             TomaTratamientoRepository tomaTratamientoRepository,
-                            ApplicationEventPublisher eventPublisher) {
+                            ApplicationEventPublisher eventPublisher,
+                            DetalleVentaClienteRepository detalleVentaRepository,
+                            ProductoRepository productoRepository) {
         this.smartCareRepository = smartCareRepository;
         this.tomaTratamientoRepository = tomaTratamientoRepository;
         this.eventPublisher = eventPublisher;
+        this.detalleVentaRepository = detalleVentaRepository;
+        this.productoRepository = productoRepository;
     }
 
     // =====================================================================
@@ -267,6 +274,12 @@ public class SmartCareService {
         // BLOQUEO POR STOCK COMPROMETIDO / INSUFICIENTE
         // =========================================================
         if (tratamiento.getIdProducto() != null) {
+            Producto producto = obtenerProductoConPresentacion(tratamiento.getIdProducto());
+            validarCompatibilidadPresentacion(tratamiento.getUnidadMedida(), producto);
+            int cantidadRequerida = convertirCantidad(
+                    tratamiento.getCantidadInicial(),
+                    tratamiento.getUnidadMedida(),
+                    producto.getUnidadContenido());
             int stockLibre = calcularStockLibre(tratamiento.getIdUsuario(), tratamiento.getIdProducto());
 
             if (stockLibre <= 0) {
@@ -274,10 +287,11 @@ public class SmartCareService {
                         + "tratamiento activo. Debes realizar una compra para iniciar este nuevo tratamiento.");
             }
 
-            if (tratamiento.getCantidadInicial() > stockLibre) {
+            if (cantidadRequerida > stockLibre) {
                 throw new Exception("STOCK INSUFICIENTE: Intentas registrar un tratamiento de "
-                        + tratamiento.getCantidadInicial() + " unidades, pero solo tienes "
-                        + stockLibre + " libres en tu Botiquín (el resto está reservado para otros tratamientos activos). "
+                        + cantidadRequerida + " " + producto.getUnidadContenido() + ", pero solo tienes "
+                        + stockLibre + " " + producto.getUnidadContenido()
+                        + " libres en tu Botiquín (el resto está reservado para otros tratamientos activos). "
                         + "¡Debes comprar más antes de iniciar este tratamiento!");
             }
         }
@@ -482,6 +496,15 @@ public class SmartCareService {
         if (existente.getIdUsuario() != idUsuario) {
             throw new Exception("Acceso denegado.");
         }
+        if (existente.getIdProducto() != null) {
+            if (!normalizarUnidad(existente.getUnidadMedida())
+                    .equals(normalizarUnidad(datosNuevos.getUnidadMedida()))) {
+                throw new IllegalArgumentException(
+                        "No se puede cambiar la unidad de un tratamiento vinculado porque su stock ya está registrado en esa unidad.");
+            }
+            validarCompatibilidadPresentacion(
+                    datosNuevos.getUnidadMedida(), obtenerProductoConPresentacion(existente.getIdProducto()));
+        }
 
         long diasCoberturaPrevios = existente.getFechaAgotamiento() == null
                 ? existente.getDiasRestantes()
@@ -531,10 +554,15 @@ public class SmartCareService {
             throw new IllegalStateException("El tratamiento tiene una cantidad por toma inválida.");
         }
 
+        Producto producto = obtenerProductoConPresentacion(idProducto);
+        int cantidadRepuesta = Math.multiplyExact(
+                unidadesCompradas,
+                convertirCantidad(producto.getContenidoEnvase(), producto.getUnidadContenido(),
+                        tratamiento.getUnidadMedida()));
         int cantidadInicialAnterior = tratamiento.getCantidadInicial();
-        int cantidadInicialNueva = Math.addExact(cantidadInicialAnterior, unidadesCompradas);
+        int cantidadInicialNueva = Math.addExact(cantidadInicialAnterior, cantidadRepuesta);
         tratamiento.setCantidadInicial(cantidadInicialNueva);
-        tratamiento.setStockActual(Math.addExact(tratamiento.getStockActual(), unidadesCompradas));
+        tratamiento.setStockActual(Math.addExact(tratamiento.getStockActual(), cantidadRepuesta));
 
         List<TomaTratamiento> tomas = tomaTratamientoRepository
                 .findByIdTratamientoOrderByFechaHoraProgramadaAsc(tratamiento.getIdTratamiento());
@@ -584,23 +612,12 @@ public class SmartCareService {
     // BOTIQUÍN VIRTUAL (Stock real comprado por el paciente)
     // =====================================================================
 
-    @Autowired
-    private DetalleVentaClienteRepository detalleVentaRepository; 
-
-    @Autowired
-    private ProductoRepository productoRepository;
-
     /**
-     * Stock realmente LIBRE = comprado - consumido - reservado (secuestrado por tomas PENDIENTES
-     * de tratamientos activos). Misma fórmula que usa el Botiquín Virtual.
+     * Stock libre expresado en la unidad de consumo del producto, no en envases de venta.
      */
     public int calcularStockLibre(int idUsuario, int idProducto) {
-        int totalComprado  = aEntero(detalleVentaRepository.sumCantidadByUsuarioAndProducto(idUsuario, idProducto));
-        int totalConsumido = aEntero(tomaTratamientoRepository.sumCantidadConsumidaByUsuarioAndProducto(idUsuario, idProducto));
-        int totalReservado = aEntero(tomaTratamientoRepository.sumCantidadReservadaByUsuarioAndProducto(idUsuario, idProducto));
-
-        int stockLibre = totalComprado - (totalConsumido + totalReservado);
-        return Math.max(0, stockLibre); // evita devolver negativos
+        Producto producto = obtenerProductoConPresentacion(idProducto);
+        return calcularResumenStock(idUsuario, producto).stockLibre();
     }
 
     private int aEntero(Object valor) {
@@ -650,26 +667,20 @@ public class SmartCareService {
             Producto p = productoRepository.findById(idProd).orElse(null);
             
             if (p != null) {
-                // 1. Total histórico comprado
-                int totalComprado = aEntero(detalleVentaRepository.sumCantidadByUsuarioAndProducto(idUsuario, idProd));
-
-                // 2. Histórico consumido (Ya digerido)
-                int totalConsumido = aEntero(tomaTratamientoRepository.sumCantidadConsumidaByUsuarioAndProducto(idUsuario, idProd));
-
-                // 3. Reservado para el futuro (En el pastillero)
-                int totalReservado = aEntero(tomaTratamientoRepository.sumCantidadReservadaByUsuarioAndProducto(idUsuario, idProd));
-
-                // 4. Stock 100% Libre (misma fórmula que calcularStockLibre, sin negativos)
-                int stockLibre = Math.max(0, totalComprado - (totalConsumido + totalReservado));
+                ResumenStockBotiquin resumen = calcularResumenStock(idUsuario, p);
                 
                 Map<String, Object> item = new HashMap<>();
                 item.put("idProducto", p.getIdProducto());
                 item.put("codigoSKU", p.getCodigoSKU());
                 item.put("nombre", p.getNombre());
-                item.put("totalComprado", totalComprado);
-                item.put("totalConsumido", totalConsumido);
-                item.put("totalReservado", totalReservado);
-                item.put("stockLibre", stockLibre);
+                item.put("totalComprado", resumen.envasesComprados());
+                item.put("totalConsumido", resumen.cantidadConsumida());
+                item.put("totalReservado", resumen.cantidadReservada());
+                item.put("stockLibre", resumen.stockLibre());
+                item.put("contenidoEnvase", p.getContenidoEnvase());
+                item.put("unidadContenido", p.getUnidadContenido());
+                item.put("tipoEnvase", p.getTipoEnvase());
+                item.put("presentacionConfigurada", resumen.presentacionConfigurada());
                 
                 botiquin.add(item);
             }
@@ -703,7 +714,7 @@ public class SmartCareService {
                 notifAgotado.put("id", "AGOTADO-" + t.getIdTratamiento());
                 notifAgotado.put("tipo", "AGOTADO");
                 notifAgotado.put("titulo", "Sin unidades disponibles");
-                notifAgotado.put("mensaje", "Este tratamiento ya no tiene unidades asignadas de "
+                notifAgotado.put("mensaje", "Este tratamiento ya no tiene stock asignado de "
                         + t.getNombreMedicamento() + ". Revisa tu botiquín para comprobar si hay unidades libres.");
                 notifAgotado.put("fecha", ahora);
                 notificaciones.add(notifAgotado);
@@ -715,7 +726,8 @@ public class SmartCareService {
                 String cobertura = diasCobertura < 1
                         ? "menos de 1 día"
                         : (int) Math.floor(diasCobertura) + ((int) Math.floor(diasCobertura) == 1 ? " día" : " días");
-                notifStock.put("mensaje", "A este tratamiento le quedan " + t.getStockActual() + " unidades asignadas de "
+                notifStock.put("mensaje", "A este tratamiento le quedan "
+                        + formatearCantidad(t.getStockActual(), t.getUnidadMedida()) + " de "
                         + t.getNombreMedicamento() + ", con cobertura estimada de " + cobertura
                         + ". Revisa Mi Botiquín para comprobar si tienes unidades libres.");
                 notifStock.put("fecha", ahora);
@@ -741,8 +753,9 @@ public class SmartCareService {
                         notifAtraso.put("id", "ATRASO-" + toma.getIdToma());
                         notifAtraso.put("tipo", "DOSIS_ATRASADA");
                         notifAtraso.put("titulo", "Tienes una toma pendiente");
-                        notifAtraso.put("mensaje", "La toma programada de " + t.getCantidadPorToma() + " "
-                                + t.getUnidadMedida() + " de " + t.getNombreMedicamento() + " fue hace "
+                        notifAtraso.put("mensaje", "La toma programada de "
+                                + formatearCantidad(t.getCantidadPorToma(), t.getUnidadMedida())
+                                + " de " + t.getNombreMedicamento() + " fue hace "
                                 + formatearTiempo(minutosAtraso) + ". Si ya la tomaste, puedes registrarla. "
                                 + "Si no, sigue la pauta indicada y no dupliques dosis.");
                         notifAtraso.put("fecha", programada);
@@ -756,8 +769,9 @@ public class SmartCareService {
                         notifProxima.put("id", "PROXIMA-" + toma.getIdToma());
                         notifProxima.put("tipo", "DOSIS_PROXIMA");
                         notifProxima.put("titulo", "Próxima toma " + tiempoHastaToma);
-                        notifProxima.put("mensaje", "Ten a mano " + t.getCantidadPorToma() + " "
-                                + t.getUnidadMedida() + " de " + t.getNombreMedicamento()
+                        notifProxima.put("mensaje", "Ten a mano "
+                                + formatearCantidad(t.getCantidadPorToma(), t.getUnidadMedida())
+                                + " de " + t.getNombreMedicamento()
                                 + " según la pauta registrada.");
                         notifProxima.put("fecha", programada);
                         notificaciones.add(notifProxima);
@@ -825,6 +839,121 @@ public class SmartCareService {
         double consumoDiario = tomasPorDia * cantidadPorToma;
         return stock / consumoDiario;
     }
+
+    private ResumenStockBotiquin calcularResumenStock(int idUsuario, Producto producto) {
+        int envasesComprados = aEntero(detalleVentaRepository.sumCantidadByUsuarioAndProducto(
+                idUsuario, producto.getIdProducto()));
+        if (!tienePresentacionValida(producto)) {
+            return new ResumenStockBotiquin(envasesComprados, 0, 0, 0, false);
+        }
+
+        int cantidadComprada = Math.multiplyExact(envasesComprados, producto.getContenidoEnvase());
+        int cantidadConsumida = 0;
+        int cantidadReservada = 0;
+        for (TratamientoSmartCare tratamiento :
+                smartCareRepository.findByIdUsuarioAndIdProducto(idUsuario, producto.getIdProducto())) {
+            int cantidadPorToma = convertirCantidad(
+                    tratamiento.getCantidadPorToma(),
+                    tratamiento.getUnidadMedida(),
+                    producto.getUnidadContenido());
+            long tomasConfirmadas = tomaTratamientoRepository.countByIdTratamientoAndEstado(
+                    tratamiento.getIdTratamiento(), "TOMADO");
+            cantidadConsumida = Math.addExact(cantidadConsumida,
+                    Math.multiplyExact((int) tomasConfirmadas, cantidadPorToma));
+
+            if ("ACTIVO".equals(tratamiento.getEstado())) {
+                cantidadReservada = Math.addExact(cantidadReservada, convertirCantidad(
+                        tratamiento.getStockActual(),
+                        tratamiento.getUnidadMedida(),
+                        producto.getUnidadContenido()));
+            }
+        }
+
+        int stockLibre = Math.max(0, cantidadComprada - cantidadConsumida - cantidadReservada);
+        return new ResumenStockBotiquin(
+                envasesComprados, cantidadConsumida, cantidadReservada, stockLibre, true);
+    }
+
+    private Producto obtenerProductoConPresentacion(int idProducto) {
+        Producto producto = productoRepository.findById(idProducto)
+                .orElseThrow(() -> new IllegalArgumentException("El producto vinculado ya no existe en el catálogo."));
+        if (!tienePresentacionValida(producto)) {
+            throw new IllegalArgumentException("Configura el contenido, la unidad y el tipo de envase del producto en el catálogo.");
+        }
+        return producto;
+    }
+
+    private boolean tienePresentacionValida(Producto producto) {
+        return producto.getContenidoEnvase() != null
+                && producto.getContenidoEnvase() > 0
+                && producto.getUnidadContenido() != null
+                && !producto.getUnidadContenido().isBlank()
+                && producto.getTipoEnvase() != null
+                && !producto.getTipoEnvase().isBlank();
+    }
+
+    private int convertirCantidad(int cantidad, String unidadOrigen, String unidadDestino) {
+        String origen = normalizarUnidad(unidadOrigen);
+        String destino = normalizarUnidad(unidadDestino);
+        if (origen.equals(destino)) {
+            return cantidad;
+        }
+        if ("cucharada".equals(origen) && "ml".equals(destino)) {
+            return Math.multiplyExact(cantidad, 15);
+        }
+        if ("ml".equals(origen) && "cucharada".equals(destino)) {
+            if (cantidad % 15 != 0) {
+                throw new IllegalArgumentException(
+                        "El contenido del envase debe ser múltiplo de 15 ml para registrarlo en cucharadas; usa mililitros para evitar perder stock.");
+            }
+            return cantidad / 15;
+        }
+        throw new IllegalArgumentException("La unidad de la pauta no coincide con la presentación del producto.");
+    }
+
+    private void validarCompatibilidadPresentacion(String unidadTratamiento, Producto producto) {
+        convertirCantidad(producto.getContenidoEnvase(), producto.getUnidadContenido(), unidadTratamiento);
+    }
+
+    private String normalizarUnidad(String unidad) {
+        String normalizada = Normalizer.normalize(unidad == null ? "" : unidad.trim().toLowerCase(Locale.ROOT),
+                Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return switch (normalizada) {
+            case "tabletas", "pastilla", "pastillas" -> "tableta";
+            case "capsulas" -> "capsula";
+            case "cucharadas" -> "cucharada";
+            default -> normalizada;
+        };
+    }
+
+    private String formatearCantidad(int cantidad, String unidad) {
+        String normalizada = normalizarUnidad(unidad);
+        String singular = switch (normalizada) {
+            case "ml" -> "ml";
+            case "tableta" -> "tableta";
+            case "capsula" -> "cápsula";
+            case "cucharada" -> "cucharada";
+            case "unidad" -> "unidad";
+            default -> unidad;
+        };
+        String plural = switch (normalizada) {
+            case "ml" -> "ml";
+            case "tableta" -> "tabletas";
+            case "capsula" -> "cápsulas";
+            case "cucharada" -> "cucharadas";
+            case "unidad" -> "unidades";
+            default -> unidad + "s";
+        };
+        return cantidad + " " + (cantidad == 1 ? singular : plural);
+    }
+
+    private record ResumenStockBotiquin(
+            int envasesComprados,
+            int cantidadConsumida,
+            int cantidadReservada,
+            int stockLibre,
+            boolean presentacionConfigurada
+    ) {}
 
     private void validarPautaParaRegistro(TratamientoSmartCare tratamiento) {
         if (tratamiento == null) {

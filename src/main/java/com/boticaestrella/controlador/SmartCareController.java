@@ -111,13 +111,12 @@ public class SmartCareController {
     // Consultar el stock LIBRE del botiquín virtual del paciente
     // (comprado - consumido - reservado por otros tratamientos activos)
     @GetMapping("/botiquin/stock")
-    public ResponseEntity<Integer> consultarStockBotiquin(@RequestParam int idUsuario, @RequestParam int idProducto) {
+    public ResponseEntity<?> consultarStockBotiquin(@RequestParam int idUsuario, @RequestParam int idProducto) {
         try {
             int stock = smartCareService.calcularStockLibre(idUsuario, idProducto);
             return ResponseEntity.ok(stock);
-        } catch (Exception e) {
-            // Si hay un error, devolvemos 0 por seguridad para no bloquear el frontend
-            return ResponseEntity.ok(0);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 

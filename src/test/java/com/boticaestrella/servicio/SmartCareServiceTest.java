@@ -2,7 +2,10 @@ package com.boticaestrella.servicio;
 
 import com.boticaestrella.modelo.TratamientoSmartCare;
 import com.boticaestrella.modelo.TomaTratamiento;
+import com.boticaestrella.modelo.Producto;
 import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
+import com.boticaestrella.repository.DetalleVentaClienteRepository;
+import com.boticaestrella.repository.ProductoRepository;
 import com.boticaestrella.repository.TomaTratamientoRepository;
 import com.boticaestrella.repository.TratamientoSmartCareRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,12 +44,22 @@ class SmartCareServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private DetalleVentaClienteRepository detalleVentaRepository;
+
+    @Mock
+    private ProductoRepository productoRepository;
+
     private SmartCareService smartCareService;
 
     @BeforeEach
     void setUp() {
         smartCareService = new SmartCareService(
-                smartCareRepository, tomaTratamientoRepository, eventPublisher);
+                smartCareRepository,
+                tomaTratamientoRepository,
+                eventPublisher,
+                detalleVentaRepository,
+                productoRepository);
     }
 
     @Test
@@ -206,6 +219,44 @@ class SmartCareServiceTest {
     }
 
     @Test
+    void calcularStockLibre_convierteEnvasesAUnidadDeConsumoYReservaElStockRestante() {
+        Producto producto = productoConPresentacion(5, 120, "ml", "frasco");
+        TratamientoSmartCare tratamiento = tratamientoExistente(140);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setIdProducto(5);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setCantidadPorToma(12);
+        tratamiento.setUnidadMedida("ml");
+        when(productoRepository.findById(5)).thenReturn(Optional.of(producto));
+        when(detalleVentaRepository.sumCantidadByUsuarioAndProducto(12, 5)).thenReturn(2L);
+        when(smartCareRepository.findByIdUsuarioAndIdProducto(12, 5)).thenReturn(List.of(tratamiento));
+        when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(1L);
+
+        int stockLibre = smartCareService.calcularStockLibre(12, 5);
+
+        assertEquals(88, stockLibre);
+    }
+
+    @Test
+    void calcularStockLibre_convierteCucharadasAMililitros() {
+        Producto producto = productoConPresentacion(5, 120, "ml", "frasco");
+        TratamientoSmartCare tratamiento = tratamientoExistente(7);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setIdProducto(5);
+        tratamiento.setEstado("ACTIVO");
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setUnidadMedida("cucharada");
+        when(productoRepository.findById(5)).thenReturn(Optional.of(producto));
+        when(detalleVentaRepository.sumCantidadByUsuarioAndProducto(12, 5)).thenReturn(1L);
+        when(smartCareRepository.findByIdUsuarioAndIdProducto(12, 5)).thenReturn(List.of(tratamiento));
+        when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(1L);
+
+        int stockLibre = smartCareService.calcularStockLibre(12, 5);
+
+        assertEquals(0, stockLibre);
+    }
+
+    @Test
     void obtenerNotificacionesPaciente_presentaMensajesClarosParaCadaTipo() {
         TratamientoSmartCare agotado = tratamientoNotificable(1, "Paracetamol", 0);
         TratamientoSmartCare stockBajo = tratamientoNotificable(2, "Ibuprofeno", 11);
@@ -227,8 +278,8 @@ class SmartCareServiceTest {
         List<Map<String, Object>> notificaciones = smartCareService.obtenerNotificacionesPaciente(12);
 
         assertEquals(4, notificaciones.size());
-        assertTrue(mensajeDeTipo(notificaciones, "AGOTADO").contains("ya no tiene unidades asignadas"));
-        assertTrue(mensajeDeTipo(notificaciones, "ALERTA_STOCK").contains("11 unidades asignadas"));
+        assertTrue(mensajeDeTipo(notificaciones, "AGOTADO").contains("ya no tiene stock asignado"));
+        assertTrue(mensajeDeTipo(notificaciones, "ALERTA_STOCK").contains("11 tabletas de Ibuprofeno"));
         assertTrue(mensajeDeTipo(notificaciones, "ALERTA_STOCK").contains("cobertura estimada de 1 día"));
         assertTrue(mensajeDeTipo(notificaciones, "DOSIS_ATRASADA").contains("7 días"));
         assertTrue(mensajeDeTipo(notificaciones, "DOSIS_ATRASADA").contains("no dupliques dosis"));
@@ -290,6 +341,8 @@ class SmartCareServiceTest {
         ultimaPendiente.setFechaHoraProgramada(LocalDateTime.now().plusHours(12));
         when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9))
                 .thenReturn(List.of(menosUrgente, urgente));
+        when(productoRepository.findById(9))
+                .thenReturn(Optional.of(productoConPresentacion(9, 1, "unidad", "unidad")));
         when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
                 .thenReturn(List.of(ultimaPendiente));
         when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -311,6 +364,8 @@ class SmartCareServiceTest {
     void reponerTratamientoDesdeCompra_noReiniciaAlertaSiLaCoberturaSigueEnTresDiasOMenos() {
         TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 6, 6);
         tratamiento.setAlertaEnviada(true);
+        tratamiento.setUnidadMedida("unidad");
+        when(productoRepository.findById(9)).thenReturn(Optional.of(productoConPresentacion(9, 1, "unidad", "unidad")));
         when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9))
                 .thenReturn(List.of(tratamiento));
         when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
@@ -323,6 +378,51 @@ class SmartCareServiceTest {
         assertEquals(2, tratamiento.getDiasRestantes());
         assertTrue(tratamiento.isAlertaEnviada());
         verify(smartCareRepository).save(tratamiento);
+    }
+
+    @Test
+    void reponerTratamientoDesdeCompra_convierteMililitrosAMultiplesDeCucharadas() {
+        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 8, 8);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setUnidadMedida("cucharada");
+        when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9)).thenReturn(List.of(tratamiento));
+        when(productoRepository.findById(9))
+                .thenReturn(Optional.of(productoConPresentacion(9, 120, "ml", "frasco")));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of());
+
+        smartCareService.reponerTratamientoDesdeCompra(12, 9, 1);
+
+        assertEquals(16, tratamiento.getCantidadInicial());
+        assertEquals(16, tratamiento.getStockActual());
+        verify(tomaTratamientoRepository).saveAll(argThat(tomas ->
+                java.util.stream.StreamSupport.stream(tomas.spliterator(), false).count() == 8));
+    }
+
+    @Test
+    void reponerTratamientoDesdeCompra_rechazaEnvaseQueNoSePuedeConvertirEnCucharadasEnteras() {
+        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 8, 8);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setUnidadMedida("cucharada");
+        when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9)).thenReturn(List.of(tratamiento));
+        when(productoRepository.findById(9))
+                .thenReturn(Optional.of(productoConPresentacion(9, 125, "ml", "frasco")));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> smartCareService.reponerTratamientoDesdeCompra(12, 9, 1));
+
+        assertEquals(8, tratamiento.getCantidadInicial());
+        assertEquals(8, tratamiento.getStockActual());
+        verify(smartCareRepository, never()).save(any());
+    }
+
+    private Producto productoConPresentacion(int id, int contenido, String unidad, String envase) {
+        Producto producto = new Producto();
+        producto.setIdProducto(id);
+        producto.setContenidoEnvase(contenido);
+        producto.setUnidadContenido(unidad);
+        producto.setTipoEnvase(envase);
+        return producto;
     }
 
     private TratamientoSmartCare tratamientoExistente(int stockActual) {
@@ -348,6 +448,7 @@ class SmartCareServiceTest {
         tratamiento.setStockActual(stockActual);
         tratamiento.setCantidadPorToma(2);
         tratamiento.setFrecuenciaHoras(12);
+        tratamiento.setUnidadMedida("unidad");
         return tratamiento;
     }
 

@@ -14,6 +14,8 @@ public interface TratamientoSmartCareRepository extends JpaRepository<Tratamient
     // El que ya tenías: Devuelve todos los tratamientos del paciente
     List<TratamientoSmartCare> findByIdUsuario(int idUsuario);
 
+    List<TratamientoSmartCare> findByIdUsuarioAndIdProducto(int idUsuario, int idProducto);
+
     List<TratamientoSmartCare> findByEstadoAndAlertaEnviadaFalse(String estado);
 
     @Query(value = """

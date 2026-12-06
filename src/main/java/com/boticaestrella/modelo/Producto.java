@@ -34,6 +34,15 @@ public class Producto {
     @Column(name = "stock_minimo")
     private int stockMinimo;
 
+    @Column(name = "contenido_envase")
+    private Integer contenidoEnvase;
+
+    @Column(name = "unidad_contenido", length = 20)
+    private String unidadContenido;
+
+    @Column(name = "tipo_envase", length = 20)
+    private String tipoEnvase;
+
     @Column(name = "precio", columnDefinition = "DECIMAL(10,2)")
     private double precio;
 
@@ -61,6 +70,15 @@ public class Producto {
 
     public int getStockMinimo() { return stockMinimo; }
     public void setStockMinimo(int stockMinimo) { this.stockMinimo = stockMinimo; }
+
+    public Integer getContenidoEnvase() { return contenidoEnvase; }
+    public void setContenidoEnvase(Integer contenidoEnvase) { this.contenidoEnvase = contenidoEnvase; }
+
+    public String getUnidadContenido() { return unidadContenido; }
+    public void setUnidadContenido(String unidadContenido) { this.unidadContenido = unidadContenido; }
+
+    public String getTipoEnvase() { return tipoEnvase; }
+    public void setTipoEnvase(String tipoEnvase) { this.tipoEnvase = tipoEnvase; }
 
     public double getPrecio() { return precio; }
     public void setPrecio(double precio) { this.precio = precio; }
