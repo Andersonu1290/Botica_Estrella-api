@@ -18,7 +18,6 @@ import org.springframework.web.util.HtmlUtils;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -90,14 +89,8 @@ public class AlertaCorreoSmartCareService {
     }
 
     private EstadoEnvio procesarTratamiento(TratamientoSmartCare tratamiento) throws Exception {
-        LocalDate fechaAgotamiento = tratamiento.getFechaAgotamiento();
-        if (fechaAgotamiento == null) {
-            throw new IllegalStateException(
-                    "El tratamiento " + tratamiento.getIdTratamiento() + " no tiene fecha de agotamiento.");
-        }
-
-        long diasRestantes = ChronoUnit.DAYS.between(LocalDate.now(), fechaAgotamiento);
-        if (diasRestantes > DIAS_UMBRAL_ALERTA) {
+        double diasCobertura = smartCareService.calcularCoberturaEnDias(tratamiento);
+        if (diasCobertura > DIAS_UMBRAL_ALERTA) {
             return EstadoEnvio.FUERA_DEL_UMBRAL;
         }
 
@@ -115,7 +108,7 @@ public class AlertaCorreoSmartCareService {
         }
 
         try {
-            mailSender.send(crearMensaje(correo.get(), tratamiento, diasRestantes));
+            mailSender.send(crearMensaje(correo.get(), tratamiento, diasCobertura));
         } catch (MailException exception) {
             LOGGER.error("Falló el envío de alerta SmartCare para el tratamiento {}. Error: {}",
                     tratamiento.getIdTratamiento(), exception.getClass().getSimpleName());
@@ -136,7 +129,7 @@ public class AlertaCorreoSmartCareService {
     private MimeMessage crearMensaje(
             String destinatario,
             TratamientoSmartCare tratamiento,
-            long diasRestantes
+            double diasCobertura
     ) throws MessagingException {
         MimeMessage mensaje = mailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(
@@ -146,15 +139,16 @@ public class AlertaCorreoSmartCareService {
         );
 
         String nombreMedicamento = HtmlUtils.htmlEscape(tratamiento.getNombreMedicamento());
-        String fechaAgotamiento = tratamiento.getFechaAgotamiento()
-                .format(DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-PE")));
-        String etiquetaEstado = diasRestantes <= 0
+        String cobertura = String.format(Locale.ROOT, "%.1f", diasCobertura);
+        String etiquetaEstado = diasCobertura <= 0
                 ? "Revisa tu disponibilidad hoy"
-                : "Quedan " + diasRestantes + (diasRestantes == 1 ? " día de cobertura" : " días de cobertura");
-        String detalleCobertura = diasRestantes <= 0
+                : "Quedan " + cobertura + " días de cobertura";
+        String detalleCobertura = diasCobertura <= 0
                 ? "La fecha estimada de agotamiento es hoy o ya pasó."
-                : "La cobertura estimada es de " + diasRestantes
-                        + (diasRestantes == 1 ? " día." : " días.");
+                : "La cobertura estimada es de " + cobertura + " días.";
+        long diasHastaAgotamiento = Math.max(0, (long) Math.floor(diasCobertura));
+        String fechaAgotamiento = LocalDate.now().plusDays(diasHastaAgotamiento)
+                .format(DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-PE")));
 
         helper.setFrom(correoRemitente);
         helper.setTo(destinatario);

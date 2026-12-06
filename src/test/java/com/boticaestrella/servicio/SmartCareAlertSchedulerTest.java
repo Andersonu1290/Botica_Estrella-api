@@ -2,6 +2,7 @@ package com.boticaestrella.servicio;
 
 import com.boticaestrella.dto.ResultadoAlertasSmartCareDTO;
 import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
+import com.boticaestrella.evento.TratamientoRegistradoEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -36,5 +37,14 @@ class SmartCareAlertSchedulerTest {
         scheduler.revisarAlertaTrasEditarPauta(new TratamientoPautaActualizadaEvent(42));
 
         verify(alertaService).enviarAlertaSiCorresponde(42);
+    }
+
+    @Test
+    void revisarAlertaTrasRegistrarTratamiento_revisaElTratamientoNuevo() throws Exception {
+        SmartCareAlertScheduler scheduler = new SmartCareAlertScheduler(alertaService);
+
+        scheduler.revisarAlertaTrasRegistrarTratamiento(new TratamientoRegistradoEvent(43));
+
+        verify(alertaService).enviarAlertaSiCorresponde(43);
     }
 }

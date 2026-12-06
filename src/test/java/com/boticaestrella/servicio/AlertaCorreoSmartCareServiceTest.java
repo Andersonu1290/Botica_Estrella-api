@@ -86,6 +86,26 @@ class AlertaCorreoSmartCareServiceTest {
     }
 
     @Test
+    void enviarAlertasPendientes_usaCoberturaActualAunqueFechaGuardadaQuedeFueraDelUmbral() throws Exception {
+        TratamientoSmartCare tratamiento = tratamiento(7, 5);
+        when(smartCareService.calcularCoberturaEnDias(tratamiento)).thenReturn(3.0);
+        when(tratamientoRepository.findByEstadoAndAlertaEnviadaFalse("ACTIVO"))
+                .thenReturn(List.of(tratamiento));
+        when(smartCareService.obtenerCorreoPacienteParaAlerta(7))
+                .thenReturn(Optional.of("paciente@example.com"));
+        configurarMensajeMime();
+
+        ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
+
+        assertEquals(1, resultado.alertasEnviadas());
+        ArgumentCaptor<MimeMessage> mensaje = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender).send(mensaje.capture());
+        String contenido = textoMime(mensaje.getValue().getContent());
+        assertTrue(contenido.contains("La cobertura estimada es de 3.0"), contenido);
+        verify(smartCareService).registrarEnvioAlertaExitoso(7);
+    }
+
+    @Test
     void enviarAlertasPendientes_noMarcaComoEnviadaCuandoFallaSmtp() throws Exception {
         TratamientoSmartCare tratamiento = tratamiento(3, 2);
         when(tratamientoRepository.findByEstadoAndAlertaEnviadaFalse("ACTIVO"))
@@ -179,6 +199,7 @@ class AlertaCorreoSmartCareServiceTest {
         tratamiento.setEstado("ACTIVO");
         tratamiento.setNombreMedicamento("Medicamento");
         tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasRestantes));
+        when(smartCareService.calcularCoberturaEnDias(tratamiento)).thenReturn((double) diasRestantes);
         return tratamiento;
     }
 

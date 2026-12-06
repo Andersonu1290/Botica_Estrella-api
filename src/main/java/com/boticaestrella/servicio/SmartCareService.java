@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.boticaestrella.dto.OcrResponseDTO;
 import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
+import com.boticaestrella.evento.TratamientoRegistradoEvent;
 import com.boticaestrella.modelo.Producto;
 import com.boticaestrella.modelo.TomaTratamiento;
 import com.boticaestrella.modelo.TratamientoSmartCare;
@@ -334,6 +335,7 @@ public class SmartCareService {
         }
 
         tomaTratamientoRepository.saveAll(cronograma);
+        eventPublisher.publishEvent(new TratamientoRegistradoEvent(guardado.getIdTratamiento()));
 
         return guardado;
     }
@@ -824,7 +826,7 @@ public class SmartCareService {
         };
     }
 
-    private double calcularCoberturaEnDias(TratamientoSmartCare tratamiento) {
+    double calcularCoberturaEnDias(TratamientoSmartCare tratamiento) {
         int stock = tratamiento.getStockActual();
         int cantidadPorToma = tratamiento.getCantidadPorToma();
         int frecuenciaHoras = tratamiento.getFrecuenciaHoras();

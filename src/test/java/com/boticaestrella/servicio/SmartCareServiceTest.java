@@ -4,6 +4,7 @@ import com.boticaestrella.modelo.TratamientoSmartCare;
 import com.boticaestrella.modelo.TomaTratamiento;
 import com.boticaestrella.modelo.Producto;
 import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
+import com.boticaestrella.evento.TratamientoRegistradoEvent;
 import com.boticaestrella.repository.DetalleVentaClienteRepository;
 import com.boticaestrella.repository.ProductoRepository;
 import com.boticaestrella.repository.TomaTratamientoRepository;
@@ -149,6 +150,27 @@ class SmartCareServiceTest {
                 () -> smartCareService.registrarTratamiento(tratamiento));
 
         verify(smartCareRepository, never()).save(any());
+    }
+
+    @Test
+    void registrarTratamiento_programaRevisionInmediataDeAlertaTrasCommit() throws Exception {
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setIdTratamiento(42);
+        tratamiento.setIdUsuario(12);
+        tratamiento.setNombreMedicamento("Paracetamol");
+        tratamiento.setDosis("500 mg");
+        tratamiento.setUnidadMedida("tableta");
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setCantidadInicial(9);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setFechaInicio(LocalDate.now());
+        tratamiento.setHoraPrimeraDosis("08:00");
+        tratamiento.setValidadoPorUsuario(true);
+        when(smartCareRepository.save(tratamiento)).thenReturn(tratamiento);
+
+        smartCareService.registrarTratamiento(tratamiento);
+
+        verify(eventPublisher).publishEvent(new TratamientoRegistradoEvent(42));
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.boticaestrella.servicio;
 
 import com.boticaestrella.dto.ResultadoAlertasSmartCareDTO;
 import com.boticaestrella.evento.TratamientoPautaActualizadaEvent;
+import com.boticaestrella.evento.TratamientoRegistradoEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -43,6 +44,19 @@ public class SmartCareAlertScheduler {
         } catch (Exception exception) {
             LOGGER.error(
                     "Falló la revisión inmediata de alerta SmartCare para el tratamiento {}.",
+                    event.idTratamiento(),
+                    exception
+            );
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void revisarAlertaTrasRegistrarTratamiento(TratamientoRegistradoEvent event) {
+        try {
+            alertaService.enviarAlertaSiCorresponde(event.idTratamiento());
+        } catch (Exception exception) {
+            LOGGER.error(
+                    "Falló la revisión inmediata de alerta SmartCare para el nuevo tratamiento {}.",
                     event.idTratamiento(),
                     exception
             );
