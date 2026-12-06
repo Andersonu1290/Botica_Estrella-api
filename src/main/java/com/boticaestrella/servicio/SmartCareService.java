@@ -23,6 +23,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -369,7 +370,7 @@ public class SmartCareService {
         return smartCareRepository.findCorreoUsuarioParaAlerta(idTratamiento);
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void registrarEnvioAlertaExitoso(int idTratamiento) throws Exception {
         TratamientoSmartCare tratamiento = smartCareRepository.findById(idTratamiento)
                 .orElseThrow(() -> new Exception("El tratamiento no existe."));
@@ -508,9 +509,7 @@ public class SmartCareService {
                     datosNuevos.getUnidadMedida(), obtenerProductoConPresentacion(existente.getIdProducto()));
         }
 
-        long diasCoberturaPrevios = existente.getFechaAgotamiento() == null
-                ? existente.getDiasRestantes()
-                : ChronoUnit.DAYS.between(LocalDate.now(), existente.getFechaAgotamiento());
+        double coberturaPrevia = calcularCoberturaEnDias(existente);
 
         // Modificamos únicamente los datos de la pauta médica, NO la fecha de inicio ni cantidad comprada
         existente.setDosis(datosNuevos.getDosis());
@@ -521,11 +520,12 @@ public class SmartCareService {
         // Recalculamos cuántos días le va a durar el stock que le queda, basándonos en la nueva frecuencia médica
         double tomasPorDia = 24.0 / (existente.getFrecuenciaHoras() > 0 ? existente.getFrecuenciaHoras() : 24);
         int diasDuracionRestante = (int) (existente.getStockActual() / (tomasPorDia * existente.getCantidadPorToma()));
+        double coberturaActual = calcularCoberturaEnDias(existente);
         
         existente.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
         existente.setDiasRestantes(diasDuracionRestante);
-        boolean entraEnUmbralAlerta = diasCoberturaPrevios > 3 && diasDuracionRestante <= 3;
-        if (diasDuracionRestante > 3 || entraEnUmbralAlerta) {
+        boolean entraEnUmbralAlerta = coberturaPrevia > 3.0 && coberturaActual <= 3.0;
+        if (coberturaActual > 3.0 || entraEnUmbralAlerta) {
             existente.setAlertaEnviada(false);
         }
 

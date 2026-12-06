@@ -82,6 +82,8 @@ class SmartCareServiceTest {
     @Test
     void actualizarTratamiento_conservaAlertaMientrasCoberturaNoSupereTresDias() throws Exception {
         TratamientoSmartCare tratamiento = tratamientoExistente(6);
+        tratamiento.setCantidadPorToma(2);
+        tratamiento.setFrecuenciaHoras(12);
         tratamiento.setAlertaEnviada(true);
         when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
         when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -92,6 +94,27 @@ class SmartCareServiceTest {
         assertEquals(3, actualizado.getDiasRestantes());
         assertTrue(actualizado.isAlertaEnviada());
         verify(smartCareRepository).save(tratamiento);
+        verify(eventPublisher).publishEvent(new TratamientoPautaActualizadaEvent(4));
+    }
+
+    @Test
+    void actualizarTratamiento_rearmaAlertaAlCruzarUmbralUsandoStockAunqueLaFechaEsteDesfasada() throws Exception {
+        TratamientoSmartCare tratamiento = tratamientoExistente(14);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(1));
+        tratamiento.setAlertaEnviada(true);
+        TratamientoSmartCare pauta = nuevaPauta();
+        pauta.setCantidadPorToma(1);
+        pauta.setFrecuenciaHoras(4);
+        when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
+        when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        TratamientoSmartCare actualizado =
+                smartCareService.actualizarTratamiento(4, pauta, 12);
+
+        assertEquals(2, actualizado.getDiasRestantes());
+        assertFalse(actualizado.isAlertaEnviada());
         verify(eventPublisher).publishEvent(new TratamientoPautaActualizadaEvent(4));
     }
 
