@@ -2,7 +2,7 @@
 
 # 💊 Botica Estrella - API REST Backend
 
-Este repositorio contiene la arquitectura backend del **Sistema Integrado de Gestión de Inventarios y Ventas** para la "Botica Estrella". Desarrollado como proyecto central para el 7to ciclo de la carrera de Ingeniería de Sistemas en la Universidad Tecnológica del Perú (UTP).
+Este repositorio contiene la arquitectura backend del **Sistema Integrado de Gestión de Inventarios y Ventas** para la "Botica Estrella". Desarrollado como proyecto central para el 8to ciclo de la carrera de Ingeniería de Sistemas en la Universidad Tecnológica del Perú (UTP).
 
 El sistema ha sido construido bajo una arquitectura en capas, priorizando la mantenibilidad, la escalabilidad y la aplicación de patrones de diseño de software para optimizar las operaciones de una botica moderna.
 
@@ -91,22 +91,21 @@ mvn spring-boot:run
 
 La aplicación revisa automáticamente las alertas SmartCare cada minuto mientras está activa y vuelve a revisar inmediatamente el tratamiento cuando se guarda una edición de su pauta (después de confirmar la transacción). Procesa tratamientos activos con hasta 3 días de cobertura y sin alerta enviada. El endpoint manual `POST /api/v1/smartcare/cron/enviar-alertas` sigue disponible para pruebas y se autoriza mediante el header `X-Cron-Secret`; configura `SMARTCARE_CRON_SECRET` con un valor aleatorio de al menos 32 caracteres y llama la ruta únicamente por HTTPS. La ruta permite el paso por Spring Security solo para que este secreto sea validado por el controlador.
 
-Configura el SMTP mediante variables de entorno:
+Render Free bloquea las conexiones SMTP salientes. Las alertas usan Gmail API por HTTPS y requieren un proyecto OAuth de uso personal autenticado con la cuenta remitente.
 
 | Variable | Uso | Valor de desarrollo |
 | --- | --- | --- |
-| `MAIL_HOST` | Host SMTP | `smtp.gmail.com` |
-| `MAIL_PORT` | Puerto SMTP | `587` |
-| `MAIL_USERNAME` | Cuenta autenticada | Cuenta remitente |
-| `MAIL_PASSWORD` | Clave SMTP | Contraseña de aplicación de Gmail, no la contraseña normal |
-| `MAIL_FROM` | Dirección visible del remitente | `MAIL_USERNAME` si se omite |
-| `MAIL_SMTP_AUTH` | Habilita autenticación SMTP | `true` |
-| `MAIL_SMTP_STARTTLS` | Habilita STARTTLS | `true` |
+| `GMAIL_API_CLIENT_ID` | ID del cliente OAuth de Google | Configurar en Google Cloud |
+| `GMAIL_API_CLIENT_SECRET` | Secreto del cliente OAuth | Guardar solo en el gestor de secretos |
+| `GMAIL_API_REFRESH_TOKEN` | Token de actualización con scope `gmail.send` | Guardar solo en el gestor de secretos |
+| `MAIL_FROM` | Remitente autorizado en la cuenta Gmail OAuth | Cuenta remitente |
 | `SMARTCARE_CRON_SECRET` | Secreto del endpoint cron | Generar uno aleatorio de 32+ caracteres |
 
-El proceso devuelve un resumen de enviados, destinatarios sin correo y tratamientos fallidos. Los fallos SMTP no marcan la alerta como enviada, por lo que podrán reintentarse en la siguiente llamada. En producción, utiliza un proveedor de correo transaccional y guarda las variables en el gestor de secretos del hosting.
+Para configurarlo, crea un proyecto desde el [asistente oficial de Personal mode](https://console.cloud.google.com/auth/overview/personal), habilita [Gmail API](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send), crea un cliente OAuth y autoriza únicamente la cuenta remitente con el scope `https://www.googleapis.com/auth/gmail.send`. Personal mode queda limitado a la cuenta Google que creó el proyecto; no uses el modo externo de pruebas, porque sus refresh tokens caducan a los 7 días. Obtén un refresh token de acceso offline; no compartas credenciales ni las guardes en Git. Configura las tres variables OAuth en Render y asegúrate de que `MAIL_FROM` sea la cuenta que autorizó el cliente o un alias verificado.
 
-En local, `application.properties` usa variables de entorno para las credenciales: `DB_PASS`, `GEMINI_API_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `SMARTCARE_CRON_SECRET`. `DB_URL` y `DB_USER` tienen valores locales por defecto; `JWT_SECRET` tiene una clave de desarrollo local que puedes sobrescribir con una variable de entorno. No guardes credenciales reales en el archivo ni en Git. En Render configura `JWT_SECRET`; `application-prod.properties` lo exige y el perfil `prod` está activado por el Dockerfile.
+El proceso devuelve un resumen de enviados, destinatarios sin correo y tratamientos fallidos. Los errores HTTP de Google se registran con su código, sin registrar tokens ni contenido del correo.
+
+En local, configura las credenciales mediante variables de entorno: `DB_PASS`, `GEMINI_API_KEY`, `GMAIL_API_CLIENT_ID`, `GMAIL_API_CLIENT_SECRET`, `GMAIL_API_REFRESH_TOKEN`, `MAIL_FROM`, `SMARTCARE_CRON_SECRET` y `JWT_SECRET`. No guardes credenciales reales en archivos ni en Git. El perfil `prod` está activado por el Dockerfile.
 
 
 

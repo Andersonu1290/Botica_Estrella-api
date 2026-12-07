@@ -4,6 +4,7 @@ import com.boticaestrella.dto.ResultadoAlertasSmartCareDTO;
 import com.boticaestrella.modelo.TratamientoSmartCare;
 import com.boticaestrella.repository.TratamientoSmartCareRepository;
 import jakarta.mail.MessagingException;
+import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
@@ -11,7 +12,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.MimeMessageHelper;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Properties;
 
 @Service
 public class AlertaCorreoSmartCareService {
@@ -29,18 +30,18 @@ public class AlertaCorreoSmartCareService {
     private static final Logger LOGGER = LoggerFactory.getLogger(AlertaCorreoSmartCareService.class);
     private static final int DIAS_UMBRAL_ALERTA = 3;
 
-    private final JavaMailSender mailSender;
+    private final GmailApiEmailSender gmailApiEmailSender;
     private final TratamientoSmartCareRepository tratamientoRepository;
     private final SmartCareService smartCareService;
     private final String correoRemitente;
 
     public AlertaCorreoSmartCareService(
-            JavaMailSender mailSender,
+            GmailApiEmailSender gmailApiEmailSender,
             TratamientoSmartCareRepository tratamientoRepository,
             SmartCareService smartCareService,
             @Value("${MAIL_FROM:${smartcare.alertas.mail.from:${MAIL_USERNAME:}}}") String correoRemitente
     ) {
-        this.mailSender = mailSender;
+        this.gmailApiEmailSender = gmailApiEmailSender;
         this.tratamientoRepository = tratamientoRepository;
         this.smartCareService = smartCareService;
         this.correoRemitente = correoRemitente;
@@ -108,10 +109,10 @@ public class AlertaCorreoSmartCareService {
         }
 
         try {
-            mailSender.send(crearMensaje(correo.get(), tratamiento, diasCobertura));
+            gmailApiEmailSender.send(crearMensaje(correo.get(), tratamiento, diasCobertura));
         } catch (MailException exception) {
-            LOGGER.error("Falló el envío de alerta SmartCare para el tratamiento {}. Error: {}",
-                    tratamiento.getIdTratamiento(), exception.getClass().getSimpleName());
+            LOGGER.error("Falló el envío de alerta SmartCare para el tratamiento {}: {}",
+                    tratamiento.getIdTratamiento(), exception.getMessage());
             return EstadoEnvio.FALLIDO;
         }
 
@@ -131,7 +132,7 @@ public class AlertaCorreoSmartCareService {
             TratamientoSmartCare tratamiento,
             double diasCobertura
     ) throws MessagingException {
-        MimeMessage mensaje = mailSender.createMimeMessage();
+        MimeMessage mensaje = new MimeMessage(Session.getInstance(new Properties()));
         MimeMessageHelper helper = new MimeMessageHelper(
                 mensaje,
                 MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,

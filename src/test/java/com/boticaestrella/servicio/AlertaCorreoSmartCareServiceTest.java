@@ -13,10 +13,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.javamail.JavaMailSender;
 
 import java.time.LocalDate;
-import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,12 +31,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AlertaCorreoSmartCareServiceTest {
-
-    @Mock
-    private JavaMailSender mailSender;
 
     @Mock
     private TratamientoSmartCareRepository tratamientoRepository;
@@ -46,12 +42,15 @@ class AlertaCorreoSmartCareServiceTest {
     @Mock
     private SmartCareService smartCareService;
 
+    @Mock
+    private GmailApiEmailSender gmailApiEmailSender;
+
     private AlertaCorreoSmartCareService alertaService;
 
     @BeforeEach
     void setUp() {
         alertaService = new AlertaCorreoSmartCareService(
-                mailSender, tratamientoRepository, smartCareService, "avisos@botica.example");
+                gmailApiEmailSender, tratamientoRepository, smartCareService, "avisos@botica.example");
     }
 
     @Test
@@ -63,7 +62,6 @@ class AlertaCorreoSmartCareServiceTest {
                 .thenReturn(List.of(elegible, fueraDelUmbral));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(1))
                 .thenReturn(Optional.of("paciente@example.com"));
-        configurarMensajeMime();
 
         ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
 
@@ -74,7 +72,7 @@ class AlertaCorreoSmartCareServiceTest {
         assertTrue(resultado.tratamientosFallidos().isEmpty());
 
         ArgumentCaptor<MimeMessage> mensaje = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mailSender).send(mensaje.capture());
+        verify(gmailApiEmailSender).send(mensaje.capture());
         assertEquals("paciente@example.com", mensaje.getValue().getAllRecipients()[0].toString());
         assertEquals("Aviso sobre tu tratamiento SmartCare", mensaje.getValue().getSubject());
         String contenido = textoMime(mensaje.getValue().getContent());
@@ -93,28 +91,26 @@ class AlertaCorreoSmartCareServiceTest {
                 .thenReturn(List.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(7))
                 .thenReturn(Optional.of("paciente@example.com"));
-        configurarMensajeMime();
 
         ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
 
         assertEquals(1, resultado.alertasEnviadas());
         ArgumentCaptor<MimeMessage> mensaje = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mailSender).send(mensaje.capture());
+        verify(gmailApiEmailSender).send(mensaje.capture());
         String contenido = textoMime(mensaje.getValue().getContent());
         assertTrue(contenido.contains("La cobertura estimada es de 3.0"), contenido);
         verify(smartCareService).registrarEnvioAlertaExitoso(7);
     }
 
     @Test
-    void enviarAlertasPendientes_noMarcaComoEnviadaCuandoFallaSmtp() throws Exception {
+    void enviarAlertasPendientes_noMarcaComoEnviadaCuandoFallaGmailApi() throws Exception {
         TratamientoSmartCare tratamiento = tratamiento(3, 2);
         when(tratamientoRepository.findByEstadoAndAlertaEnviadaFalse("ACTIVO"))
                 .thenReturn(List.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(3))
                 .thenReturn(Optional.of("paciente@example.com"));
-        doThrow(new MailSendException("SMTP unavailable"))
-                .when(mailSender).send(any(MimeMessage.class));
-        configurarMensajeMime();
+        doThrow(new MailSendException("Gmail API unavailable"))
+                .when(gmailApiEmailSender).send(any(MimeMessage.class));
 
         ResultadoAlertasSmartCareDTO resultado = alertaService.enviarAlertasPendientes();
 
@@ -133,7 +129,7 @@ class AlertaCorreoSmartCareServiceTest {
 
         assertEquals(1, resultado.sinCorreo());
         assertEquals(0, resultado.alertasEnviadas());
-        verify(mailSender, never()).send(any(MimeMessage.class));
+        verifyNoInteractions(gmailApiEmailSender);
         verify(smartCareService, never()).registrarEnvioAlertaExitoso(4);
     }
 
@@ -143,11 +139,10 @@ class AlertaCorreoSmartCareServiceTest {
         when(tratamientoRepository.findById(5)).thenReturn(Optional.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(5))
                 .thenReturn(Optional.of("paciente@example.com"));
-        configurarMensajeMime();
 
         alertaService.enviarAlertaSiCorresponde(5);
 
-        verify(mailSender).send(any(MimeMessage.class));
+        verify(gmailApiEmailSender).send(any(MimeMessage.class));
         verify(smartCareService).registrarEnvioAlertaExitoso(5);
     }
 
@@ -157,7 +152,6 @@ class AlertaCorreoSmartCareServiceTest {
         when(tratamientoRepository.findById(6)).thenReturn(Optional.of(tratamiento));
         when(smartCareService.obtenerCorreoPacienteParaAlerta(6))
                 .thenReturn(Optional.of("paciente@example.com"));
-        configurarMensajeMime();
         doAnswer(invocation -> {
             tratamiento.setAlertaEnviada(true);
             return null;
@@ -184,13 +178,8 @@ class AlertaCorreoSmartCareServiceTest {
             executor.shutdownNow();
         }
 
-        verify(mailSender, times(1)).send(any(MimeMessage.class));
+        verify(gmailApiEmailSender, times(1)).send(any(MimeMessage.class));
         verify(smartCareService, times(1)).registrarEnvioAlertaExitoso(6);
-    }
-
-    private void configurarMensajeMime() {
-        when(mailSender.createMimeMessage())
-                .thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
     }
 
     private TratamientoSmartCare tratamiento(int id, int diasRestantes) {
