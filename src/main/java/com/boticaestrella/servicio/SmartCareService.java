@@ -51,6 +51,7 @@ public class SmartCareService {
     );
 
     private static final int MAX_INTENTOS_POR_MODELO = 3;
+    private static final String ESTADO_ARCHIVADO = "ARCHIVADO";
 
     private final TratamientoSmartCareRepository smartCareRepository;
     private final TomaTratamientoRepository tomaTratamientoRepository;
@@ -346,8 +347,9 @@ public class SmartCareService {
     }
 
     public List<TratamientoSmartCare> listarHistorialPaciente(int idUsuario) {
-        // AHORA trae Activos y Finalizados para que Vue.js arme las pestañas
-        List<TratamientoSmartCare> tratamientos = smartCareRepository.findByIdUsuario(idUsuario);
+        List<TratamientoSmartCare> tratamientos = smartCareRepository.findByIdUsuario(idUsuario).stream()
+                .filter(tratamiento -> !ESTADO_ARCHIVADO.equals(tratamiento.getEstado()))
+                .toList();
 
         for (TratamientoSmartCare t : tratamientos) {
             double diasCoberturaActual = calcularCoberturaEnDias(t);
@@ -391,7 +393,7 @@ public class SmartCareService {
     // FASE 2: GESTIÓN DE CICLO DE VIDA (CRUD) Y CONSUMO
     // =====================================================================
 
-    // 1. Eliminar tratamiento de forma segura
+    // 1. Archivar el tratamiento sin perder el historial de consumo
     @Transactional(rollbackFor = Exception.class)
     public void eliminarTratamiento(int idTratamiento, int idUsuario) throws Exception {
         TratamientoSmartCare tratamiento = smartCareRepository.findById(idTratamiento)
@@ -400,9 +402,9 @@ public class SmartCareService {
         if (tratamiento.getIdUsuario() != idUsuario) {
             throw new Exception("Acceso denegado. Este tratamiento no te pertenece.");
         }
-        
-        // ON DELETE CASCADE en MySQL borrará automáticamente todas las tomas (alarmas) de la tabla 'tomas_tratamiento'
-        smartCareRepository.delete(tratamiento);
+
+        tratamiento.setEstado(ESTADO_ARCHIVADO);
+        smartCareRepository.save(tratamiento);
     }
 
     // 2. Registrar el consumo de un medicamento ("Tomé mi dosis")

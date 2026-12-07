@@ -167,6 +167,38 @@ class SmartCareServiceTest {
     }
 
     @Test
+    void eliminarTratamiento_archivaSinBorrarLasTomasConfirmadas() throws Exception {
+        TratamientoSmartCare tratamiento = tratamientoExistente(5);
+        tratamiento.setIdTratamiento(4);
+        tratamiento.setEstado("ACTIVO");
+        when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
+
+        smartCareService.eliminarTratamiento(4, 12);
+
+        assertEquals("ARCHIVADO", tratamiento.getEstado());
+        verify(smartCareRepository).save(tratamiento);
+        verify(smartCareRepository, never()).delete(any(TratamientoSmartCare.class));
+        verify(tomaTratamientoRepository, never()).delete(any(TomaTratamiento.class));
+    }
+
+    @Test
+    void listarHistorialPaciente_ocultaTratamientosArchivados() {
+        TratamientoSmartCare activo = tratamientoExistente(8);
+        activo.setIdTratamiento(4);
+        activo.setEstado("ACTIVO");
+        TratamientoSmartCare archivado = tratamientoExistente(5);
+        archivado.setIdTratamiento(5);
+        archivado.setEstado("ARCHIVADO");
+        when(smartCareRepository.findByIdUsuario(12)).thenReturn(List.of(activo, archivado));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of());
+
+        List<TratamientoSmartCare> historial = smartCareService.listarHistorialPaciente(12);
+
+        assertEquals(List.of(activo), historial);
+    }
+
+    @Test
     void registrarTratamiento_rechazaPautasSinTomaCompleta() {
         TratamientoSmartCare tratamiento = new TratamientoSmartCare();
         tratamiento.setCantidadInicial(1);
@@ -305,6 +337,26 @@ class SmartCareServiceTest {
         int stockLibre = smartCareService.calcularStockLibre(12, 5);
 
         assertEquals(0, stockLibre);
+    }
+
+    @Test
+    void calcularStockLibre_conservaConsumoHistoricoDeTratamientoArchivado() {
+        Producto producto = productoConPresentacion(5, 120, "ml", "frasco");
+        TratamientoSmartCare tratamientoArchivado = tratamientoExistente(250);
+        tratamientoArchivado.setIdTratamiento(4);
+        tratamientoArchivado.setIdProducto(5);
+        tratamientoArchivado.setEstado("ARCHIVADO");
+        tratamientoArchivado.setCantidadPorToma(10);
+        tratamientoArchivado.setUnidadMedida("ml");
+        when(productoRepository.findById(5)).thenReturn(Optional.of(producto));
+        when(detalleVentaRepository.sumCantidadByUsuarioAndProducto(12, 5)).thenReturn(3L);
+        when(smartCareRepository.findByIdUsuarioAndIdProducto(12, 5))
+                .thenReturn(List.of(tratamientoArchivado));
+        when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(3L);
+
+        int stockLibre = smartCareService.calcularStockLibre(12, 5);
+
+        assertEquals(330, stockLibre);
     }
 
     @Test

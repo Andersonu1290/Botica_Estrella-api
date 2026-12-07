@@ -93,6 +93,8 @@ La aplicación revisa automáticamente las alertas SmartCare cada minuto mientra
 
 Los cálculos de fechas y horas de SmartCare usan la zona `America/Lima`, independientemente de la región del servidor. Las horas programadas se guardan como hora local sin zona horaria en MySQL; este cambio no modifica tomas guardadas previamente.
 
+Al eliminar un tratamiento, SmartCare lo archiva para conservar las tomas confirmadas y su consumo histórico. Deja de reservar stock y ya no aparece en la lista, pero las unidades consumidas no regresan al stock libre.
+
 Render Free bloquea las conexiones SMTP salientes. Las alertas usan Gmail API por HTTPS y requieren un proyecto OAuth de uso personal autenticado con la cuenta remitente.
 
 | Variable | Uso | Valor de desarrollo |
