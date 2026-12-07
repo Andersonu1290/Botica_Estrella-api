@@ -3,13 +3,17 @@ package com.boticaestrella.servicio;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.mail.MailSendException;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -76,5 +80,23 @@ class GmailApiEmailSenderTest {
 
         assertTrue(exception.getMessage().contains("GMAIL_API_CLIENT_ID"));
         verifyNoInteractions(httpClient);
+    }
+
+    @Test
+    void springPuedeCrearElSenderSinBeanObjectMapper() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource(
+                    "gmail-test",
+                    Map.of(
+                            "gmail.api.client-id", "client-id",
+                            "gmail.api.client-secret", "client-secret",
+                            "gmail.api.refresh-token", "refresh-token"
+                    )
+            ));
+            context.register(GmailApiEmailSender.class);
+            context.refresh();
+
+            Assertions.assertNotNull(context.getBean(GmailApiEmailSender.class));
+        }
     }
 }

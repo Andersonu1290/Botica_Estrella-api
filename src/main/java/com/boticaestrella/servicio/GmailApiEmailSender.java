@@ -39,13 +39,12 @@ public class GmailApiEmailSender {
 
     @Autowired
     public GmailApiEmailSender(
-            ObjectMapper objectMapper,
             @Value("${gmail.api.client-id:}") String clientId,
             @Value("${gmail.api.client-secret:}") String clientSecret,
             @Value("${gmail.api.refresh-token:}") String refreshToken
     ) {
         this(
-                objectMapper,
+                new ObjectMapper(),
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
                 clientId,
                 clientSecret,
