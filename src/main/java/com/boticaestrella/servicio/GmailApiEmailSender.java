@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailSendException;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,7 @@ public class GmailApiEmailSender {
     private final String refreshToken;
     private volatile CachedAccessToken cachedAccessToken;
 
+    @Autowired
     public GmailApiEmailSender(
             ObjectMapper objectMapper,
             @Value("${gmail.api.client-id:}") String clientId,
