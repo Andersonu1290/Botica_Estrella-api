@@ -91,6 +91,8 @@ mvn spring-boot:run
 
 La aplicación revisa automáticamente las alertas SmartCare cada minuto mientras está activa y vuelve a revisar inmediatamente el tratamiento cuando se guarda una edición de su pauta (después de confirmar la transacción). Procesa tratamientos activos con hasta 3 días de cobertura y sin alerta enviada. El endpoint manual `POST /api/v1/smartcare/cron/enviar-alertas` sigue disponible para pruebas y se autoriza mediante el header `X-Cron-Secret`; configura `SMARTCARE_CRON_SECRET` con un valor aleatorio de al menos 32 caracteres y llama la ruta únicamente por HTTPS. La ruta permite el paso por Spring Security solo para que este secreto sea validado por el controlador.
 
+Los cálculos de fechas y horas de SmartCare usan la zona `America/Lima`, independientemente de la región del servidor. Las horas programadas se guardan como hora local sin zona horaria en MySQL; este cambio no modifica tomas guardadas previamente.
+
 Render Free bloquea las conexiones SMTP salientes. Las alertas usan Gmail API por HTTPS y requieren un proyecto OAuth de uso personal autenticado con la cuenta remitente.
 
 | Variable | Uso | Valor de desarrollo |

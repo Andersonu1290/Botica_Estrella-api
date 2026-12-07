@@ -16,8 +16,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,6 +38,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class SmartCareServiceTest {
+
+    private static final ZoneId ZONA_HORARIA_NEGOCIO = ZoneId.of("America/Lima");
 
     @Mock
     private TratamientoSmartCareRepository smartCareRepository;
@@ -60,7 +65,8 @@ class SmartCareServiceTest {
                 tomaTratamientoRepository,
                 eventPublisher,
                 detalleVentaRepository,
-                productoRepository);
+                productoRepository,
+                Clock.system(ZONA_HORARIA_NEGOCIO));
     }
 
     @Test
@@ -102,7 +108,7 @@ class SmartCareServiceTest {
         TratamientoSmartCare tratamiento = tratamientoExistente(14);
         tratamiento.setCantidadPorToma(1);
         tratamiento.setFrecuenciaHoras(8);
-        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(1));
+        tratamiento.setFechaAgotamiento(LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(1));
         tratamiento.setAlertaEnviada(true);
         TratamientoSmartCare pauta = nuevaPauta();
         pauta.setCantidadPorToma(1);
@@ -121,7 +127,7 @@ class SmartCareServiceTest {
     @Test
     void actualizarTratamiento_rearmaAlertaAlEntrarEnUmbralDeTresDias() throws Exception {
         TratamientoSmartCare tratamiento = tratamientoExistente(6);
-        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(5));
+        tratamiento.setFechaAgotamiento(LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(5));
         tratamiento.setDiasRestantes(5);
         tratamiento.setAlertaEnviada(true);
         when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
@@ -166,7 +172,7 @@ class SmartCareServiceTest {
         tratamiento.setCantidadInicial(1);
         tratamiento.setCantidadPorToma(2);
         tratamiento.setFrecuenciaHoras(8);
-        tratamiento.setFechaInicio(LocalDate.now());
+        tratamiento.setFechaInicio(LocalDate.now(ZONA_HORARIA_NEGOCIO));
         tratamiento.setHoraPrimeraDosis("08:00");
 
         assertThrows(IllegalArgumentException.class,
@@ -186,7 +192,7 @@ class SmartCareServiceTest {
         tratamiento.setCantidadPorToma(1);
         tratamiento.setCantidadInicial(9);
         tratamiento.setFrecuenciaHoras(8);
-        tratamiento.setFechaInicio(LocalDate.now());
+        tratamiento.setFechaInicio(LocalDate.now(ZONA_HORARIA_NEGOCIO));
         tratamiento.setHoraPrimeraDosis("08:00");
         tratamiento.setValidadoPorUsuario(true);
         when(smartCareRepository.save(tratamiento)).thenReturn(tratamiento);
@@ -212,8 +218,8 @@ class SmartCareServiceTest {
         TratamientoSmartCare tratamiento = tratamientoExistente(6);
         tratamiento.setIdTratamiento(4);
         tratamiento.setEstado("ACTIVO");
-        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(3));
-        LocalDateTime proximaToma = LocalDateTime.now().plusHours(8);
+        tratamiento.setFechaAgotamiento(LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(3));
+        LocalDateTime proximaToma = LocalDateTime.now(ZONA_HORARIA_NEGOCIO).plusHours(8);
         TomaTratamiento tomaPendiente = new TomaTratamiento();
         tomaPendiente.setEstado("PENDIENTE");
         tomaPendiente.setFechaHoraProgramada(proximaToma);
@@ -233,7 +239,7 @@ class SmartCareServiceTest {
         tratamiento.setEstado("ACTIVO");
         tratamiento.setCantidadPorToma(1);
         tratamiento.setFrecuenciaHoras(4);
-        tratamiento.setFechaAgotamiento(LocalDate.now().minusDays(7));
+        tratamiento.setFechaAgotamiento(LocalDate.now(ZONA_HORARIA_NEGOCIO).minusDays(7));
         when(smartCareRepository.findByIdUsuario(12)).thenReturn(List.of(tratamiento));
         when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
                 .thenReturn(List.of());
@@ -309,8 +315,8 @@ class SmartCareServiceTest {
         TratamientoSmartCare dosisAtrasada = tratamientoNotificable(3, "Loratadina", 20);
         TratamientoSmartCare dosisProxima = tratamientoNotificable(4, "Vitamina D", 20);
 
-        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now().minusDays(7));
-        TomaTratamiento tomaProxima = tomaPendiente(LocalDateTime.now().plusMinutes(60));
+        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now(ZONA_HORARIA_NEGOCIO).minusDays(7));
+        TomaTratamiento tomaProxima = tomaPendiente(LocalDateTime.now(ZONA_HORARIA_NEGOCIO).plusMinutes(60));
         when(smartCareRepository.findByIdUsuario(12))
                 .thenReturn(List.of(agotado, stockBajo, dosisAtrasada, dosisProxima));
         when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(1)).thenReturn(List.of());
@@ -339,23 +345,57 @@ class SmartCareServiceTest {
         tratamiento.setFrecuenciaHoras(8);
         tratamiento.setStockActual(10);
 
-        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now().minusDays(7));
-        TomaTratamiento siguienteToma = tomaPendiente(LocalDateTime.now().minusDays(7).plusHours(8));
+        TomaTratamiento tomaAtrasada = tomaPendiente(LocalDateTime.now(ZONA_HORARIA_NEGOCIO).minusDays(7));
+        TomaTratamiento siguienteToma = tomaPendiente(LocalDateTime.now(ZONA_HORARIA_NEGOCIO).minusDays(7).plusHours(8));
         when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
         when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
                 .thenReturn(List.of(tomaAtrasada, siguienteToma));
         when(tomaTratamientoRepository.countByIdTratamiento(4)).thenReturn(2L);
         when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(1L);
         when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        LocalDateTime antesDeRegistrar = LocalDateTime.now();
+        LocalDateTime antesDeRegistrar = LocalDateTime.now(ZONA_HORARIA_NEGOCIO);
 
         smartCareService.registrarToma(4, 12);
 
-        LocalDateTime despuesDeRegistrar = LocalDateTime.now();
+        LocalDateTime despuesDeRegistrar = LocalDateTime.now(ZONA_HORARIA_NEGOCIO);
         assertEquals("TOMADO", tomaAtrasada.getEstado());
         assertNotNull(tomaAtrasada.getFechaHoraReal());
         assertFalse(siguienteToma.getFechaHoraProgramada().isBefore(antesDeRegistrar.plusHours(8)));
         assertFalse(siguienteToma.getFechaHoraProgramada().isAfter(despuesDeRegistrar.plusHours(8)));
+    }
+
+    @Test
+    void registrarToma_convierteElInstanteUtcALaHoraLocalDeLima() throws Exception {
+        Clock relojFijo = Clock.fixed(
+                Instant.parse("2000-01-02T03:12:00Z"),
+                ZONA_HORARIA_NEGOCIO);
+        SmartCareService servicioConRelojFijo = new SmartCareService(
+                smartCareRepository,
+                tomaTratamientoRepository,
+                eventPublisher,
+                detalleVentaRepository,
+                productoRepository,
+                relojFijo);
+        TratamientoSmartCare tratamiento = new TratamientoSmartCare();
+        tratamiento.setIdUsuario(12);
+        tratamiento.setCantidadPorToma(1);
+        tratamiento.setFrecuenciaHoras(8);
+        tratamiento.setStockActual(10);
+
+        TomaTratamiento tomaRegistrada = tomaPendiente(LocalDateTime.of(1999, 12, 31, 8, 0));
+        TomaTratamiento siguienteToma = tomaPendiente(LocalDateTime.of(1999, 12, 31, 16, 0));
+        when(smartCareRepository.findById(4)).thenReturn(Optional.of(tratamiento));
+        when(tomaTratamientoRepository.findByIdTratamientoOrderByFechaHoraProgramadaAsc(4))
+                .thenReturn(List.of(tomaRegistrada, siguienteToma));
+        when(tomaTratamientoRepository.countByIdTratamiento(4)).thenReturn(2L);
+        when(tomaTratamientoRepository.countByIdTratamientoAndEstado(4, "TOMADO")).thenReturn(1L);
+        when(smartCareRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        servicioConRelojFijo.registrarToma(4, 12);
+
+        LocalDateTime horaLocalPeru = LocalDateTime.of(2000, 1, 1, 22, 12);
+        assertEquals(horaLocalPeru, tomaRegistrada.getFechaHoraReal());
+        assertEquals(horaLocalPeru.plusHours(8), siguienteToma.getFechaHoraProgramada());
     }
 
     @Test
@@ -377,13 +417,13 @@ class SmartCareServiceTest {
 
     @Test
     void reponerTratamientoDesdeCompra_actualizaElMasUrgenteYAmpliaElCronograma() {
-        TratamientoSmartCare urgente = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 29, 14);
+        TratamientoSmartCare urgente = tratamientoParaRecompra(4, LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(1), 29, 14);
         urgente.setAlertaEnviada(true);
-        TratamientoSmartCare menosUrgente = tratamientoParaRecompra(5, LocalDate.now().plusDays(5), 20, 10);
+        TratamientoSmartCare menosUrgente = tratamientoParaRecompra(5, LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(5), 20, 10);
         TomaTratamiento ultimaPendiente = new TomaTratamiento();
         ultimaPendiente.setIdTratamiento(4);
         ultimaPendiente.setEstado("PENDIENTE");
-        ultimaPendiente.setFechaHoraProgramada(LocalDateTime.now().plusHours(12));
+        ultimaPendiente.setFechaHoraProgramada(LocalDateTime.now(ZONA_HORARIA_NEGOCIO).plusHours(12));
         when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9))
                 .thenReturn(List.of(menosUrgente, urgente));
         when(productoRepository.findById(9))
@@ -407,7 +447,7 @@ class SmartCareServiceTest {
 
     @Test
     void reponerTratamientoDesdeCompra_noReiniciaAlertaSiLaCoberturaSigueEnTresDiasOMenos() {
-        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 6, 6);
+        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(1), 6, 6);
         tratamiento.setAlertaEnviada(true);
         tratamiento.setUnidadMedida("unidad");
         when(productoRepository.findById(9)).thenReturn(Optional.of(productoConPresentacion(9, 1, "unidad", "unidad")));
@@ -427,7 +467,7 @@ class SmartCareServiceTest {
 
     @Test
     void reponerTratamientoDesdeCompra_convierteMililitrosAMultiplesDeCucharadas() {
-        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 8, 8);
+        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(1), 8, 8);
         tratamiento.setCantidadPorToma(1);
         tratamiento.setUnidadMedida("cucharada");
         when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9)).thenReturn(List.of(tratamiento));
@@ -446,7 +486,7 @@ class SmartCareServiceTest {
 
     @Test
     void reponerTratamientoDesdeCompra_rechazaEnvaseQueNoSePuedeConvertirEnCucharadasEnteras() {
-        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now().plusDays(1), 8, 8);
+        TratamientoSmartCare tratamiento = tratamientoParaRecompra(4, LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(1), 8, 8);
         tratamiento.setCantidadPorToma(1);
         tratamiento.setUnidadMedida("cucharada");
         when(smartCareRepository.findActivosByUsuarioAndProducto(12, 9)).thenReturn(List.of(tratamiento));

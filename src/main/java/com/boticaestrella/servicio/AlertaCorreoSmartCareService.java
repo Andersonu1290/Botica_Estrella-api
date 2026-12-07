@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -34,17 +35,20 @@ public class AlertaCorreoSmartCareService {
     private final TratamientoSmartCareRepository tratamientoRepository;
     private final SmartCareService smartCareService;
     private final String correoRemitente;
+    private final Clock relojNegocio;
 
     public AlertaCorreoSmartCareService(
             GmailApiEmailSender gmailApiEmailSender,
             TratamientoSmartCareRepository tratamientoRepository,
             SmartCareService smartCareService,
-            @Value("${MAIL_FROM:${smartcare.alertas.mail.from:${MAIL_USERNAME:}}}") String correoRemitente
+            @Value("${MAIL_FROM:${smartcare.alertas.mail.from:${MAIL_USERNAME:}}}") String correoRemitente,
+            Clock relojNegocio
     ) {
         this.gmailApiEmailSender = gmailApiEmailSender;
         this.tratamientoRepository = tratamientoRepository;
         this.smartCareService = smartCareService;
         this.correoRemitente = correoRemitente;
+        this.relojNegocio = relojNegocio;
     }
 
     public synchronized ResultadoAlertasSmartCareDTO enviarAlertasPendientes() throws Exception {
@@ -148,7 +152,7 @@ public class AlertaCorreoSmartCareService {
                 ? "La fecha estimada de agotamiento es hoy o ya pasó."
                 : "La cobertura estimada es de " + cobertura + " días.";
         long diasHastaAgotamiento = Math.max(0, (long) Math.floor(diasCobertura));
-        String fechaAgotamiento = LocalDate.now().plusDays(diasHastaAgotamiento)
+        String fechaAgotamiento = LocalDate.now(relojNegocio).plusDays(diasHastaAgotamiento)
                 .format(DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-PE")));
 
         helper.setFrom(correoRemitente);

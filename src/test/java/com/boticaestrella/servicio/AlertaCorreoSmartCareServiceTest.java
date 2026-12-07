@@ -14,7 +14,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +39,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 class AlertaCorreoSmartCareServiceTest {
 
+    private static final ZoneId ZONA_HORARIA_NEGOCIO = ZoneId.of("America/Lima");
+
     @Mock
     private TratamientoSmartCareRepository tratamientoRepository;
 
@@ -50,7 +55,11 @@ class AlertaCorreoSmartCareServiceTest {
     @BeforeEach
     void setUp() {
         alertaService = new AlertaCorreoSmartCareService(
-                gmailApiEmailSender, tratamientoRepository, smartCareService, "avisos@botica.example");
+                gmailApiEmailSender,
+                tratamientoRepository,
+                smartCareService,
+                "avisos@botica.example",
+                Clock.system(ZONA_HORARIA_NEGOCIO));
     }
 
     @Test
@@ -100,6 +109,30 @@ class AlertaCorreoSmartCareServiceTest {
         String contenido = textoMime(mensaje.getValue().getContent());
         assertTrue(contenido.contains("La cobertura estimada es de 3.0"), contenido);
         verify(smartCareService).registrarEnvioAlertaExitoso(7);
+    }
+
+    @Test
+    void enviarAlerta_calculaFechaConElDiaLocalDeLima() throws Exception {
+        Clock relojFijo = Clock.fixed(
+                Instant.parse("2026-12-08T03:12:00Z"),
+                ZONA_HORARIA_NEGOCIO);
+        alertaService = new AlertaCorreoSmartCareService(
+                gmailApiEmailSender,
+                tratamientoRepository,
+                smartCareService,
+                "avisos@botica.example",
+                relojFijo);
+        TratamientoSmartCare tratamiento = tratamiento(8, 2);
+        when(tratamientoRepository.findById(8)).thenReturn(Optional.of(tratamiento));
+        when(smartCareService.obtenerCorreoPacienteParaAlerta(8))
+                .thenReturn(Optional.of("paciente@example.com"));
+
+        alertaService.enviarAlertaSiCorresponde(8);
+
+        ArgumentCaptor<MimeMessage> mensaje = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(gmailApiEmailSender).send(mensaje.capture());
+        assertTrue(textoMime(mensaje.getValue().getContent())
+                .contains("Fecha estimada de agotamiento: 9 de diciembre de 2026."));
     }
 
     @Test
@@ -187,7 +220,7 @@ class AlertaCorreoSmartCareServiceTest {
         tratamiento.setIdTratamiento(id);
         tratamiento.setEstado("ACTIVO");
         tratamiento.setNombreMedicamento("Medicamento");
-        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasRestantes));
+        tratamiento.setFechaAgotamiento(LocalDate.now(ZONA_HORARIA_NEGOCIO).plusDays(diasRestantes));
         when(smartCareService.calcularCoberturaEnDias(tratamiento)).thenReturn((double) diasRestantes);
         return tratamiento;
     }

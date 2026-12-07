@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.text.Normalizer;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -56,6 +57,7 @@ public class SmartCareService {
     private final ApplicationEventPublisher eventPublisher;
     private final DetalleVentaClienteRepository detalleVentaRepository;
     private final ProductoRepository productoRepository;
+    private final Clock relojNegocio;
     private final ObjectMapper objectMapper = new ObjectMapper();
     
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -69,12 +71,14 @@ public class SmartCareService {
                             TomaTratamientoRepository tomaTratamientoRepository,
                             ApplicationEventPublisher eventPublisher,
                             DetalleVentaClienteRepository detalleVentaRepository,
-                            ProductoRepository productoRepository) {
+                            ProductoRepository productoRepository,
+                            Clock relojNegocio) {
         this.smartCareRepository = smartCareRepository;
         this.tomaTratamientoRepository = tomaTratamientoRepository;
         this.eventPublisher = eventPublisher;
         this.detalleVentaRepository = detalleVentaRepository;
         this.productoRepository = productoRepository;
+        this.relojNegocio = relojNegocio;
     }
 
     // =====================================================================
@@ -309,7 +313,7 @@ public class SmartCareService {
         LocalDate fechaAgotamiento = tratamiento.getFechaInicio().plusDays(diasDuracionTotal);
         tratamiento.setFechaAgotamiento(fechaAgotamiento);
 
-        long diasRestantes = ChronoUnit.DAYS.between(LocalDate.now(), fechaAgotamiento);
+        long diasRestantes = ChronoUnit.DAYS.between(LocalDate.now(relojNegocio), fechaAgotamiento);
         tratamiento.setDiasRestantes((int) Math.max(0, diasRestantes));
         tratamiento.setStockActual(tratamiento.getCantidadInicial());
 
@@ -423,7 +427,7 @@ public class SmartCareService {
                 .orElseThrow(() -> new Exception("No hay tomas pendientes para registrar."));
 
         tratamiento.setStockActual(tratamiento.getStockActual() - tratamiento.getCantidadPorToma());
-        LocalDateTime fechaHoraReal = LocalDateTime.now();
+        LocalDateTime fechaHoraReal = LocalDateTime.now(relojNegocio);
         tomaRegistrada.setEstado("TOMADO");
         tomaRegistrada.setFechaHoraReal(fechaHoraReal);
         tomaTratamientoRepository.save(tomaRegistrada);
@@ -458,7 +462,7 @@ public class SmartCareService {
             // 5. Si aún le queda medicina, recalculamos los días restantes de forma normal
             double tomasPorDia = 24.0 / (tratamiento.getFrecuenciaHoras() > 0 ? tratamiento.getFrecuenciaHoras() : 24);
             int diasDuracionRestante = (int) (tratamiento.getStockActual() / (tomasPorDia * tratamiento.getCantidadPorToma()));
-            tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
+            tratamiento.setFechaAgotamiento(LocalDate.now(relojNegocio).plusDays(diasDuracionRestante));
             tratamiento.setDiasRestantes(diasDuracionRestante);
         }
 
@@ -522,7 +526,7 @@ public class SmartCareService {
         int diasDuracionRestante = (int) (existente.getStockActual() / (tomasPorDia * existente.getCantidadPorToma()));
         double coberturaActual = calcularCoberturaEnDias(existente);
         
-        existente.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
+        existente.setFechaAgotamiento(LocalDate.now(relojNegocio).plusDays(diasDuracionRestante));
         existente.setDiasRestantes(diasDuracionRestante);
         boolean entraEnUmbralAlerta = coberturaPrevia > 3.0 && coberturaActual <= 3.0;
         if (coberturaActual > 3.0 || entraEnUmbralAlerta) {
@@ -568,7 +572,7 @@ public class SmartCareService {
 
         List<TomaTratamiento> tomas = tomaTratamientoRepository
                 .findByIdTratamientoOrderByFechaHoraProgramadaAsc(tratamiento.getIdTratamiento());
-        LocalDateTime ahora = LocalDateTime.now().withNano(0);
+        LocalDateTime ahora = LocalDateTime.now(relojNegocio).withNano(0);
         LocalDateTime ultimaTomaPendiente = tomas.stream()
                 .filter(toma -> "PENDIENTE".equals(toma.getEstado()))
                 .map(TomaTratamiento::getFechaHoraProgramada)
@@ -601,7 +605,7 @@ public class SmartCareService {
         double tomasPorDia = 24.0 / frecuenciaParaCalculo;
         int diasDuracionRestante = (int) (tratamiento.getStockActual()
                 / (tomasPorDia * unidadesPorToma));
-        tratamiento.setFechaAgotamiento(LocalDate.now().plusDays(diasDuracionRestante));
+        tratamiento.setFechaAgotamiento(LocalDate.now(relojNegocio).plusDays(diasDuracionRestante));
         tratamiento.setDiasRestantes(Math.max(0, diasDuracionRestante));
         if (diasDuracionRestante > 3) {
             tratamiento.setAlertaEnviada(false);
@@ -701,7 +705,7 @@ public class SmartCareService {
         List<TratamientoSmartCare> tratamientos = smartCareRepository.findByIdUsuario(idUsuario)
                 .stream().filter(t -> "ACTIVO".equals(t.getEstado())).toList();
         
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = LocalDateTime.now(relojNegocio);
 
         for (TratamientoSmartCare t : tratamientos) {
             
